@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'es.doca.markdocs'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'es.doca.markdocs'
+        minSdk 26
+        targetSdk 34 // 34: sin el «de borde a borde» obligatorio de Android 15 (la barra de estado no tapa la app)
+        // Cada compilación de GitHub Actions sube el número: así cada APK se instala encima de la anterior.
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '0.1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    // Siempre la misma firma: las versiones nuevas se instalan encima sin perder la configuración.
+    signingConfigs {
+        release {
+            storeFile file('markdocs.keystore')
+            storePassword 'markdocs'
+            keyAlias 'markdocs'
+            keyPassword 'markdocs'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

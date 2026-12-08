@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hoja con una «M» y una flecha hacia abajo (Markdown) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M36,28h28l12,12v40a4,4 0,0 1,-4 4H36a4,4 0,0 1,-4 -4V32a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#C7D2FE"
+        android:pathData="M64,28v12h12z" />
+    <path android:fillColor="#4F46E5"
+        android:pathData="M39,74V50h5l5,8 5,-8h5v24h-5V59l-5,7 -5,-7v15z" />
+    <path android:fillColor="#4F46E5"
+        android:pathData="M64,50h5v14h4l-6.5,9 -6.5,-9h4z" />
+</vector>
