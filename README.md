@@ -38,4 +38,9 @@ aparece el WebView de DOCA MarkDocs con su consola.
 Es un solo `DOCA_MarkDocs.exe`, sin instalador. Abre carpetas de verdad (la bóveda entera, con `.markdocs`)
 y guarda sus ajustes en `DOCA_MarkDocs_datos`, junto al `.exe`. Lo que se borra va a la papelera de Windows.
 
-El flujo **Actions → Compilar** construye la APK y el `.exe` a la vez y publica los dos en **Releases → última**.
+## Linux: AppImage
+
+`DOCA_MarkDocs.AppImage` es el mismo programa para Linux: se le da permiso de ejecución y se abre. Guarda sus ajustes en
+`DOCA_MarkDocs_datos`, junto al propio `.AppImage`. Necesita WebKitGTK 4.1 (viene en las distribuciones recientes).
+
+El flujo **Actions → Compilar** construye la APK, el `.exe` y el AppImage a la vez y publica los tres en **Releases → última**.

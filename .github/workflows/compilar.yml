@@ -1,5 +1,5 @@
-# Construye DOCA MarkDocs para Android (APK) y para Windows (.exe portable) en cada cambio
-# (o a mano desde Actions → Compilar → Run workflow) y publica los dos en Releases → «última».
+# Construye DOCA MarkDocs para Android (APK), Windows (.exe portable) y Linux (AppImage) en cada cambio
+# (o a mano desde Actions → Compilar → Run workflow) y publica los tres en Releases → «última».
 name: Compilar
 
 on:
@@ -71,8 +71,45 @@ jobs:
           name: exe
           path: DOCA_MarkDocs.exe
 
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Dependencias de Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: App web
+        run: mkdir -p windows/www && cp app/src/main/assets/index.html windows/www/index.html
+
+      - name: Construir el AppImage
+        working-directory: windows
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: 'true'
+        run: npx --yes @tauri-apps/cli@^2 build --bundles appimage --config '{"bundle":{"active":true,"targets":["appimage"]}}'
+
+      - run: cp windows/src-tauri/target/release/bundle/appimage/*.AppImage DOCA_MarkDocs.AppImage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: DOCA_MarkDocs.AppImage
+
   publicar:
-    needs: [apk, exe]
+    needs: [apk, exe, appimage]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -85,8 +122,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ultima --repo "${{ github.repository }}" --yes --cleanup-tag || true
-          gh release create ultima salida/DOCA_MarkDocs.apk salida/DOCA_MarkDocs.exe \
+          gh release create ultima salida/DOCA_MarkDocs.apk salida/DOCA_MarkDocs.exe salida/DOCA_MarkDocs.AppImage \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "DOCA MarkDocs · compilación ${{ github.run_number }}" \
-            --notes "APK para Android y .exe portable para Windows de la compilación ${{ github.run_number }} (${{ github.sha }})."
+            --notes "APK para Android, .exe portable para Windows y AppImage para Linux de la compilación ${{ github.run_number }} (${{ github.sha }})."

@@ -201,10 +201,14 @@ async fn carpeta_borradores(app: tauri::AppHandle) -> Result<String, String> {
     Ok(d.to_string_lossy().into_owned())
 }
 
-// «DOCA_MarkDocs_datos» junto al .exe, si se puede escribir ahí (en un pendrive, por ejemplo).
+// «DOCA_MarkDocs_datos» junto al .exe (o al .AppImage), si se puede escribir ahí (en un pendrive, por ejemplo).
 fn carpeta_datos() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let d = exe.parent()?.join("DOCA_MarkDocs_datos");
+    // En un AppImage el ejecutable vive en un montaje de solo lectura: los datos van junto al propio .AppImage.
+    let base = match std::env::var_os("APPIMAGE") {
+        Some(a) => PathBuf::from(a),
+        None => std::env::current_exe().ok()?,
+    };
+    let d = base.parent()?.join("DOCA_MarkDocs_datos");
     fs::create_dir_all(&d).ok()?;
     let prueba = d.join(".prueba");
     fs::write(&prueba, b"ok").ok()?;
