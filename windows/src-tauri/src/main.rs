@@ -1,0 +1,224 @@
+// DOCA MarkDocs para Windows: la app web (www/index.html) en una ventana con el motor de Edge (WebView2),
+// más unas órdenes para leer y escribir la carpeta de la bóveda directamente en el disco.
+// Portable: los datos de la ventana (ajustes, bóvedas recientes…) van en «DOCA_MarkDocs_datos» junto al .exe.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde::Serialize;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Serialize)]
+struct Entrada {
+    path: String,
+    kind: &'static str,
+}
+
+#[derive(Serialize)]
+struct Omitida {
+    path: String,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct Listado {
+    entradas: Vec<Entrada>,
+    omitidas: Vec<Omitida>,
+}
+
+#[derive(Serialize)]
+struct Hijo {
+    name: String,
+    kind: &'static str,
+}
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+// Ruta dentro de la bóveda (con «/»), sin salirse de ella.
+fn ruta(raiz: &str, rel: &str) -> Result<PathBuf, String> {
+    let mut p = PathBuf::from(raiz);
+    for parte in rel.split('/').filter(|s| !s.is_empty()) {
+        let ok = Path::new(parte).components().all(|c| matches!(c, Component::Normal(_)));
+        if !ok || parte == ".." {
+            return Err(format!("ruta no válida: {rel}"));
+        }
+        p.push(parte);
+    }
+    Ok(p)
+}
+
+fn recorrer(dir: &Path, prefijo: &str, out: &mut Vec<Entrada>, omitidas: &mut Vec<Omitida>) {
+    let lector = match fs::read_dir(dir) {
+        Ok(l) => l,
+        Err(e) => {
+            omitidas.push(Omitida { path: prefijo.to_string(), error: e.to_string() });
+            return;
+        }
+    };
+    for ent in lector.flatten() {
+        let nombre = ent.file_name().to_string_lossy().to_string();
+        if nombre.starts_with('.') || nombre == "node_modules" {
+            continue;
+        }
+        let rel = if prefijo.is_empty() { nombre.clone() } else { format!("{prefijo}/{nombre}") };
+        let tipo = match ent.file_type() {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        if tipo.is_dir() {
+            out.push(Entrada { path: rel.clone(), kind: "folder" });
+            recorrer(&ent.path(), &rel, out, omitidas);
+        } else if tipo.is_file() {
+            out.push(Entrada { path: rel, kind: "file" });
+        }
+        // Accesos directos y enlaces simbólicos: no se siguen (evita bucles).
+    }
+}
+
+fn texto_de(bytes: Vec<u8>) -> String {
+    let mut s = match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    };
+    if s.starts_with('\u{feff}') {
+        s.remove(0);
+    }
+    s
+}
+
+fn escribir_bytes(p: &Path, datos: &[u8]) -> Result<(), String> {
+    if let Some(padre) = p.parent() {
+        fs::create_dir_all(padre).map_err(err)?;
+    }
+    fs::write(p, datos).map_err(err)
+}
+
+#[tauri::command]
+async fn existe(raiz: String) -> bool {
+    Path::new(&raiz).is_dir()
+}
+
+#[tauri::command]
+async fn listar(raiz: String) -> Result<Listado, String> {
+    let base = PathBuf::from(&raiz);
+    fs::read_dir(&base).map_err(|e| format!("no se puede leer la carpeta «{raiz}»: {e}"))?;
+    let mut entradas = Vec::new();
+    let mut omitidas = Vec::new();
+    recorrer(&base, "", &mut entradas, &mut omitidas);
+    Ok(Listado { entradas, omitidas })
+}
+
+#[tauri::command]
+async fn listar_dir(raiz: String, rel: String) -> Result<Vec<Hijo>, String> {
+    let mut v = Vec::new();
+    for e in fs::read_dir(ruta(&raiz, &rel)?).map_err(err)?.flatten() {
+        let carpeta = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        v.push(Hijo { name: e.file_name().to_string_lossy().into_owned(), kind: if carpeta { "folder" } else { "file" } });
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+async fn leer(raiz: String, rel: String) -> Result<String, String> {
+    Ok(texto_de(fs::read(ruta(&raiz, &rel)?).map_err(err)?))
+}
+
+#[tauri::command]
+async fn leer_b64(raiz: String, rel: String) -> Result<String, String> {
+    Ok(B64.encode(fs::read(ruta(&raiz, &rel)?).map_err(err)?))
+}
+
+#[tauri::command]
+async fn escribir(raiz: String, rel: String, texto: String) -> Result<(), String> {
+    escribir_bytes(&ruta(&raiz, &rel)?, texto.as_bytes())
+}
+
+#[tauri::command]
+async fn escribir_b64(raiz: String, rel: String, datos: String) -> Result<(), String> {
+    let bytes = B64.decode(datos.as_bytes()).map_err(err)?;
+    escribir_bytes(&ruta(&raiz, &rel)?, &bytes)
+}
+
+#[tauri::command]
+async fn crear_carpeta(raiz: String, rel: String) -> Result<(), String> {
+    fs::create_dir_all(ruta(&raiz, &rel)?).map_err(err)
+}
+
+#[tauri::command]
+async fn renombrar(raiz: String, de: String, a: String) -> Result<(), String> {
+    let destino = ruta(&raiz, &a)?;
+    if let Some(padre) = destino.parent() {
+        fs::create_dir_all(padre).map_err(err)?;
+    }
+    fs::rename(ruta(&raiz, &de)?, destino).map_err(err)
+}
+
+// A la papelera de Windows; si no se puede, se borra.
+#[tauri::command]
+async fn borrar(raiz: String, rel: String) -> Result<(), String> {
+    let p = ruta(&raiz, &rel)?;
+    if p == PathBuf::from(&raiz) {
+        return Err("no se puede borrar la bóveda".into());
+    }
+    if trash::delete(&p).is_ok() {
+        return Ok(());
+    }
+    let r = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
+    r.map_err(err)
+}
+
+#[tauri::command]
+async fn elegir_carpeta(app: tauri::AppHandle) -> Option<String> {
+    let elegida = app.dialog().file().set_title("Carpeta de la bóveda").blocking_pick_folder()?;
+    elegida.into_path().ok().map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn guardar_como(app: tauri::AppHandle, nombre: String, datos: String) -> Result<Option<String>, String> {
+    let bytes = B64.decode(datos.as_bytes()).map_err(err)?;
+    let Some(destino) = app.dialog().file().set_file_name(&nombre).blocking_save_file() else {
+        return Ok(None);
+    };
+    let p = destino.into_path().map_err(err)?;
+    fs::write(&p, bytes).map_err(err)?;
+    Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+// «DOCA_MarkDocs_datos» junto al .exe, si se puede escribir ahí (en un pendrive, por ejemplo).
+fn carpeta_datos() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let d = exe.parent()?.join("DOCA_MarkDocs_datos");
+    fs::create_dir_all(&d).ok()?;
+    let prueba = d.join(".prueba");
+    fs::write(&prueba, b"ok").ok()?;
+    let _ = fs::remove_file(prueba);
+    Some(d)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
+            elegir_carpeta, guardar_como
+        ])
+        .setup(|app| {
+            let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("DOCA MarkDocs")
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(480.0, 360.0)
+                // Sin esto, Windows se queda los arrastres y no funcionan los de la app (mover notas, soltar archivos).
+                .disable_drag_drop_handler();
+            if let Some(d) = carpeta_datos() {
+                ventana = ventana.data_directory(d);
+            }
+            ventana.build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("no se pudo arrancar DOCA MarkDocs");
+}

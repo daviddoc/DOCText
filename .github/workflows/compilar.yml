@@ -1,0 +1,92 @@
+# Construye DOCA MarkDocs para Android (APK) y para Windows (.exe portable) en cada cambio
+# (o a mano desde Actions → Compilar → Run workflow) y publica los dos en Releases → «última».
+name: Compilar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # El SDK de Android ya viene instalado en las máquinas de GitHub; solo se aceptan sus licencias.
+      - name: Licencias del SDK de Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Construir la APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - run: cp app/build/outputs/apk/release/app-release.apk DOCA_MarkDocs.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: DOCA_MarkDocs.apk
+
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # La misma app web que va en la APK.
+      - name: App web
+        shell: bash
+        run: mkdir -p windows/www && cp app/src/main/assets/index.html windows/www/index.html
+
+      - name: Construir el .exe
+        working-directory: windows
+        run: npx --yes @tauri-apps/cli@^2 build --no-bundle
+
+      - shell: bash
+        run: cp windows/src-tauri/target/release/doca-markdocs.exe DOCA_MarkDocs.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: DOCA_MarkDocs.exe
+
+  publicar:
+    needs: [apk, exe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: salida
+          merge-multiple: true
+
+      - name: Publicar en Releases («última»)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ultima --repo "${{ github.repository }}" --yes --cleanup-tag || true
+          gh release create ultima salida/DOCA_MarkDocs.apk salida/DOCA_MarkDocs.exe \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "DOCA MarkDocs · compilación ${{ github.run_number }}" \
+            --notes "APK para Android y .exe portable para Windows de la compilación ${{ github.run_number }} (${{ github.sha }})."

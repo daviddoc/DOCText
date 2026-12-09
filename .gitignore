@@ -4,3 +4,6 @@ app/build/
 local.properties
 *.iml
 .idea/
+windows/www/
+windows/src-tauri/target/
+windows/src-tauri/gen/

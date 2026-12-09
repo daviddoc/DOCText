@@ -1,4 +1,4 @@
-# DOCA MarkDocs para Android
+# DOCA MarkDocs (Android y Windows)
 
 Editor y visor de Markdown (con la Agenda y Procesos) para Android.
 La app web va dentro (`app/src/main/assets/index.html`); la parte de Android solo añade el acceso a los archivos.
@@ -31,3 +31,11 @@ Sustituye `app/src/main/assets/index.html` por el `DOCA_MarkDocs.html` nuevo (co
 
 Con el móvil conectado al ordenador por USB (depuración USB activada), abre `chrome://inspect` en Chrome o Vivaldi:
 aparece el WebView de DOCA MarkDocs con su consola.
+
+## Windows: .exe portable
+
+`windows/` tiene el proyecto de escritorio (Tauri, con el motor de Edge que trae Windows 10 y 11).
+Es un solo `DOCA_MarkDocs.exe`, sin instalador. Abre carpetas de verdad (la bóveda entera, con `.markdocs`)
+y guarda sus ajustes en `DOCA_MarkDocs_datos`, junto al `.exe`. Lo que se borra va a la papelera de Windows.
+
+El flujo **Actions → Compilar** construye la APK y el `.exe` a la vez y publica los dos en **Releases → última**.
