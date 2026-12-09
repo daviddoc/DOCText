@@ -7,7 +7,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde::Serialize;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
@@ -188,6 +188,19 @@ async fn guardar_como(app: tauri::AppHandle, nombre: String, datos: String) -> R
     Ok(Some(p.to_string_lossy().into_owned()))
 }
 
+// Notas sueltas sin guardar (sin bóveda abierta): DOCA_MarkDocs_datos/Borradores junto al .exe
+// o, si ahí no se puede escribir, en la carpeta de datos de la app del usuario.
+#[tauri::command]
+async fn carpeta_borradores(app: tauri::AppHandle) -> Result<String, String> {
+    let base = match carpeta_datos() {
+        Some(d) => d,
+        None => app.path().app_data_dir().map_err(err)?,
+    };
+    let d = base.join("Borradores");
+    fs::create_dir_all(&d).map_err(err)?;
+    Ok(d.to_string_lossy().into_owned())
+}
+
 // «DOCA_MarkDocs_datos» junto al .exe, si se puede escribir ahí (en un pendrive, por ejemplo).
 fn carpeta_datos() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -204,7 +217,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
-            elegir_carpeta, guardar_como
+            elegir_carpeta, guardar_como, carpeta_borradores
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

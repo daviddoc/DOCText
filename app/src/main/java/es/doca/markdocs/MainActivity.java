@@ -201,7 +201,13 @@ public class MainActivity extends Activity {
                         if (o == null) throw new IOException("no se puede escribir");
                         o.write(porGuardar);
                     }
-                    r.put("ok", true).put("datos", nombreGuardar);
+                    Uri u = datos.getData();
+                    // Se guarda el permiso para que el archivo se pueda seguir editando (nota suelta → «Guardar como…»).
+                    boolean escritura = true;
+                    try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+                    catch (SecurityException e) { escritura = false; }
+                    String nombre = nombreDe(u);
+                    r.put("ok", true).put("datos", nombre != null ? nombre : nombreGuardar).put("uri", u.toString()).put("escritura", escritura);
                 }
             } catch (Exception e) {
                 try { r.put("ok", false).put("error", String.valueOf(e.getMessage())); } catch (Exception ignorado) { }
