@@ -217,6 +217,14 @@ fn carpeta_datos() -> Option<PathBuf> {
 }
 
 fn main() {
+    // En Linux (sobre todo dentro de un AppImage) el WebKitWebProcess se cae con la aceleración gráfica del sistema:
+    // se desactivan el renderizador DMA-BUF y el modo compositor, salvo que la persona ya haya puesto su propio valor.
+    #[cfg(target_os = "linux")]
+    for (k, v) in [("WEBKIT_DISABLE_DMABUF_RENDERER", "1"), ("WEBKIT_DISABLE_COMPOSITING_MODE", "1")] {
+        if std::env::var_os(k).is_none() {
+            std::env::set_var(k, v);
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
