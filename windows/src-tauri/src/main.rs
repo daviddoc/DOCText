@@ -102,14 +102,22 @@ async fn existe(raiz: String) -> bool {
     Path::new(&raiz).is_dir()
 }
 
+// Las lecturas de disco van a hilos propios: si un archivo tarda (red, nube, disco dormido), no frenan al resto.
+async fn aparte<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
+}
+
 #[tauri::command]
 async fn listar(raiz: String) -> Result<Listado, String> {
-    let base = PathBuf::from(&raiz);
-    fs::read_dir(&base).map_err(|e| format!("no se puede leer la carpeta «{raiz}»: {e}"))?;
-    let mut entradas = Vec::new();
-    let mut omitidas = Vec::new();
-    recorrer(&base, "", &mut entradas, &mut omitidas);
-    Ok(Listado { entradas, omitidas })
+    aparte(move || {
+        let base = PathBuf::from(&raiz);
+        fs::read_dir(&base).map_err(|e| format!("no se puede leer la carpeta «{raiz}»: {e}"))?;
+        let mut entradas = Vec::new();
+        let mut omitidas = Vec::new();
+        recorrer(&base, "", &mut entradas, &mut omitidas);
+        Ok(Listado { entradas, omitidas })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -124,12 +132,30 @@ async fn listar_dir(raiz: String, rel: String) -> Result<Vec<Hijo>, String> {
 
 #[tauri::command]
 async fn leer(raiz: String, rel: String) -> Result<String, String> {
-    Ok(texto_de(fs::read(ruta(&raiz, &rel)?).map_err(err)?))
+    aparte(move || Ok(texto_de(fs::read(ruta(&raiz, &rel)?).map_err(err)?))).await
 }
 
 #[tauri::command]
 async fn leer_b64(raiz: String, rel: String) -> Result<String, String> {
-    Ok(B64.encode(fs::read(ruta(&raiz, &rel)?).map_err(err)?))
+    aparte(move || Ok(B64.encode(fs::read(ruta(&raiz, &rel)?).map_err(err)?))).await
+}
+
+// Registro de diagnóstico: DOCA_MarkDocs_datos/registro.txt (errores de la ventana y avance del indexado).
+#[tauri::command]
+async fn registrar(app: tauri::AppHandle, texto: String) -> Result<(), String> {
+    use std::io::Write;
+    let base = match carpeta_datos() {
+        Some(d) => d,
+        None => app.path().app_data_dir().map_err(err)?,
+    };
+    fs::create_dir_all(&base).map_err(err)?;
+    let ruta = base.join("registro.txt");
+    // Si pasa de 1 MB se empieza de nuevo.
+    if fs::metadata(&ruta).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = fs::remove_file(&ruta);
+    }
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&ruta).map_err(err)?;
+    writeln!(f, "{texto}").map_err(err)
 }
 
 #[tauri::command]
@@ -229,7 +255,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
-            elegir_carpeta, guardar_como, carpeta_borradores
+            elegir_carpeta, guardar_como, carpeta_borradores, registrar
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
