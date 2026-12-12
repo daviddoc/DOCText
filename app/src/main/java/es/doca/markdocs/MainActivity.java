@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -47,6 +48,8 @@ public class MainActivity extends Activity {
     private static final int PEDIR_ABRIR = 1;
     private static final int PEDIR_GUARDAR = 2;
     private static final int PEDIR_ELEGIR = 3;
+    private static final int PEDIR_CARPETA_DATOS = 4;
+    private static final int PEDIR_ARCHIVOS_DATOS = 5;
     private static final String INICIO = "https://appassets.androidplatform.net/assets/index.html";
 
     private WebView web;
@@ -176,6 +179,41 @@ public class MainActivity extends Activity {
         if (pedido == PEDIR_ELEGIR) {
             if (eleccion != null) eleccion.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultado, datos));
             eleccion = null;
+            return;
+        }
+        if (pedido == PEDIR_CARPETA_DATOS) {
+            JSONObject r = new JSONObject();
+            try {
+                if (resultado != RESULT_OK || datos == null || datos.getData() == null) r.put("ok", false).put("error", "cancelado");
+                else {
+                    Uri u = datos.getData();
+                    getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    String nombre = u.getLastPathSegment();
+                    r.put("ok", true).put("uri", u.toString()).put("nombre", nombre == null ? "" : nombre);
+                }
+            } catch (Exception e) {
+                try { r.put("ok", false).put("error", String.valueOf(e.getMessage())); } catch (Exception ignorado) { }
+            }
+            ejecutar("window.markdocsCarpetaDatos&&window.markdocsCarpetaDatos(" + r + ")");
+            return;
+        }
+        if (pedido == PEDIR_ARCHIVOS_DATOS) {
+            JSONArray a = new JSONArray();
+            if (resultado == RESULT_OK && datos != null) {
+                List<Uri> uris = new ArrayList<>();
+                if (datos.getClipData() != null) for (int k = 0; k < datos.getClipData().getItemCount(); k++) uris.add(datos.getClipData().getItemAt(k).getUri());
+                else if (datos.getData() != null) uris.add(datos.getData());
+                for (Uri u : uris) {
+                    boolean escritura = true;
+                    try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+                    catch (SecurityException e) {
+                        try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (SecurityException ignorado) { }
+                        escritura = sePuedeEscribir(u);
+                    }
+                    try { a.put(new JSONObject().put("uri", u.toString()).put("nombre", nombreDe(u)).put("escritura", escritura)); } catch (Exception ignorado) { }
+                }
+            }
+            ejecutar("window.markdocsArchivosDatos&&window.markdocsArchivosDatos(" + a + ")");
             return;
         }
         if (pedido == PEDIR_ABRIR) {
@@ -396,6 +434,61 @@ public class MainActivity extends Activity {
                 try { startActivityForResult(i, PEDIR_GUARDAR); }
                 catch (ActivityNotFoundException e) { ejecutar("window.markdocsGuardado&&window.markdocsGuardado({ok:false,error:'no hay selector'})"); }
             });
+        }
+
+        // ---------- carpeta o archivos de datos del perfil (.markdocs: snippets, etiquetas, personas, ajustes) ----------
+        // Elegir una carpeta (con permiso permanente). El resultado llega a markdocsCarpetaDatos({ ok, uri, nombre }).
+        @JavascriptInterface public void elegirCarpetaDatos() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try { startActivityForResult(i, PEDIR_CARPETA_DATOS); }
+                catch (ActivityNotFoundException e) { ejecutar("window.markdocsCarpetaDatos&&window.markdocsCarpetaDatos({ok:false,error:'no hay selector de carpetas'})"); }
+            });
+        }
+
+        // Elegir varios archivos (snippets.md, personas.md…) con permiso permanente. Llega a markdocsArchivosDatos([{ uri, nombre, escritura }]).
+        @JavascriptInterface public void elegirArchivosDatos() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try { startActivityForResult(i, PEDIR_ARCHIVOS_DATOS); }
+                catch (ActivityNotFoundException e) { ejecutar("window.markdocsArchivosDatos&&window.markdocsArchivosDatos([])"); }
+            });
+        }
+
+        // Hijos de una carpeta elegida (tree) o de una subcarpeta suya (doc, vacío = la propia carpeta): [{ nombre, uri, carpeta }].
+        @JavascriptInterface public String listarCarpetaDatos(String tree, String doc) {
+            try {
+                Uri t = Uri.parse(tree);
+                String id = doc == null || doc.isEmpty() ? DocumentsContract.getTreeDocumentId(t) : DocumentsContract.getDocumentId(Uri.parse(doc));
+                Uri hijos = DocumentsContract.buildChildDocumentsUriUsingTree(t, id);
+                JSONArray a = new JSONArray();
+                String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE };
+                try (Cursor c = getContentResolver().query(hijos, cols, null, null, null)) {
+                    while (c != null && c.moveToNext()) {
+                        a.put(new JSONObject()
+                            .put("nombre", c.getString(1))
+                            .put("uri", DocumentsContract.buildDocumentUriUsingTree(t, c.getString(0)).toString())
+                            .put("carpeta", DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))));
+                    }
+                }
+                return ok(a);
+            } catch (Exception e) { return mal(e); }
+        }
+
+        // Crea un archivo o una carpeta dentro de la carpeta elegida (doc vacío = en la propia carpeta). Devuelve su uri.
+        @JavascriptInterface public String crearEnCarpetaDatos(String tree, String doc, String nombre, boolean carpeta) {
+            try {
+                Uri t = Uri.parse(tree);
+                Uri padre = doc == null || doc.isEmpty() ? DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)) : Uri.parse(doc);
+                Uri u = DocumentsContract.createDocument(getContentResolver(), padre, carpeta ? DocumentsContract.Document.MIME_TYPE_DIR : "application/octet-stream", nombre);
+                if (u == null) throw new IOException("no se pudo crear " + nombre);
+                return ok(u.toString());
+            } catch (Exception e) { return mal(e); }
         }
 
         @JavascriptInterface public void salir() { runOnUiThread(MainActivity.this::finish); }

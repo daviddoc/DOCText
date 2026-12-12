@@ -227,6 +227,18 @@ async fn carpeta_borradores(app: tauri::AppHandle) -> Result<String, String> {
     Ok(d.to_string_lossy().into_owned())
 }
 
+// Carpeta donde está el programa (la del .AppImage en Linux, no la del montaje de solo lectura). La app busca ahí
+// «.markdocs» con el perfil (snippets, etiquetas, personas y ajustes) cuando la bóveda no lo tiene: sirve para llevar
+// el .exe en un pendrive junto a sus datos.
+#[tauri::command]
+async fn carpeta_programa() -> Option<String> {
+    let base = match std::env::var_os("APPIMAGE") {
+        Some(a) => PathBuf::from(a),
+        None => std::env::current_exe().ok()?,
+    };
+    Some(base.parent()?.to_string_lossy().into_owned())
+}
+
 // «DOCA_MarkDocs_datos» junto al .exe (o al .AppImage), si se puede escribir ahí (en un pendrive, por ejemplo).
 fn carpeta_datos() -> Option<PathBuf> {
     // En un AppImage el ejecutable vive en un montaje de solo lectura: los datos van junto al propio .AppImage.
@@ -255,7 +267,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
-            elegir_carpeta, guardar_como, carpeta_borradores, registrar
+            elegir_carpeta, guardar_como, carpeta_borradores, carpeta_programa, registrar
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
