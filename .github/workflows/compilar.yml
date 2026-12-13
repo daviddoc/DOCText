@@ -90,6 +90,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          # Complementos de GStreamer que se meten en el AppImage para reproducir audio y vídeo (m4a/AAC, mp3, ogg…)
+          sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
 
       - name: App web
         run: mkdir -p windows/www && cp app/src/main/assets/index.html windows/www/index.html
