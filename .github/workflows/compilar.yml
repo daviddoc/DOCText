@@ -105,10 +105,19 @@ jobs:
 
       - run: cp windows/src-tauri/target/release/bundle/appimage/*.AppImage DOCA_MarkDocs.AppImage
 
+      # Ejecutable de Linux sin empaquetar: usa el WebKitGTK 4.1 y el GStreamer del propio sistema.
+      - name: Ejecutable de Linux
+        run: |
+          cp windows/src-tauri/target/release/doca-markdocs DOCA_MarkDocs-linux
+          strip DOCA_MarkDocs-linux || true
+          ldd DOCA_MarkDocs-linux | grep -E 'webkit|not found' || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: DOCA_MarkDocs.AppImage
+          path: |
+            DOCA_MarkDocs.AppImage
+            DOCA_MarkDocs-linux
 
   publicar:
     needs: [apk, exe, appimage]
@@ -124,8 +133,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ultima --repo "${{ github.repository }}" --yes --cleanup-tag || true
-          gh release create ultima salida/DOCA_MarkDocs.apk salida/DOCA_MarkDocs.exe salida/DOCA_MarkDocs.AppImage \
+          gh release create ultima salida/DOCA_MarkDocs.apk salida/DOCA_MarkDocs.exe salida/DOCA_MarkDocs.AppImage salida/DOCA_MarkDocs-linux \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "DOCA MarkDocs · compilación ${{ github.run_number }}" \
-            --notes "APK para Android, .exe portable para Windows y AppImage para Linux de la compilación ${{ github.run_number }} (${{ github.sha }})."
+            --notes "APK para Android, .exe portable para Windows, AppImage para Linux y ejecutable de Linux (DOCA_MarkDocs-linux, usa el WebKitGTK 4.1 del sistema) de la compilación ${{ github.run_number }} (${{ github.sha }})."
