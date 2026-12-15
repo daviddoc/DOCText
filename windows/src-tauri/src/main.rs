@@ -254,7 +254,49 @@ fn carpeta_datos() -> Option<PathBuf> {
     Some(d)
 }
 
+// Linux: KDE (Wayland) busca el icono de la ventana en un .desktop con el mismo nombre que el programa
+// (GTK usa el nombre del ejecutable como identificador de la ventana). Sin él sale la «W» genérica.
+// Se crea (o se actualiza si el ejecutable ha cambiado de sitio) en ~/.local/share/applications,
+// con el icono en ~/.local/share/icons; así además aparece en el menú de aplicaciones.
+#[cfg(target_os = "linux")]
+fn integrar_escritorio() -> Option<()> {
+    if std::env::var_os("APPIMAGE").is_some() {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let nombre = std::env::args_os()
+        .next()
+        .and_then(|a| Path::new(&a).file_name().map(|n| n.to_string_lossy().into_owned()))
+        .filter(|n| !n.is_empty())?;
+    let datos = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    let iconos = datos.join("icons");
+    let icono = iconos.join("doca-markdocs.png");
+    let png: &[u8] = include_bytes!("../icons/icon.png");
+    if fs::read(&icono).ok().as_deref() != Some(png) {
+        fs::create_dir_all(&iconos).ok()?;
+        fs::write(&icono, png).ok()?;
+    }
+    // Exec: ruta entre comillas, escapando lo que pide la especificación de .desktop.
+    let ruta = exe.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$").replace('%', "%%");
+    let contenido = format!(
+        "[Desktop Entry]\nType=Application\nName=DOCA MarkDocs\nComment=Editor y visor de Markdown\nExec=\"{ruta}\"\nIcon={}\nTerminal=false\nCategories=Office;TextEditor;\nStartupWMClass={nombre}\nStartupNotify=true\n",
+        icono.to_string_lossy()
+    );
+    let apps = datos.join("applications");
+    let desktop = apps.join(format!("{nombre}.desktop"));
+    if fs::read_to_string(&desktop).ok().as_deref() != Some(contenido.as_str()) {
+        fs::create_dir_all(&apps).ok()?;
+        fs::write(&desktop, contenido).ok()?;
+    }
+    Some(())
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    let _ = integrar_escritorio();
     // En Linux (sobre todo dentro de un AppImage) el WebKitWebProcess se cae con la aceleración gráfica del sistema:
     // se desactivan el renderizador DMA-BUF y el modo compositor, salvo que la persona ya haya puesto su propio valor.
     #[cfg(target_os = "linux")]
