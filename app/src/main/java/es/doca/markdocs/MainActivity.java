@@ -14,12 +14,7 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
-import android.os.SystemClock;
 import android.util.Base64;
-import android.view.KeyEvent;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputConnection;
-import android.view.inputmethod.InputConnectionWrapper;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -84,16 +79,7 @@ public class MainActivity extends Activity {
         raiz = raizApp;
 
         WebView.setWebContentsDebuggingEnabled(true); // chrome://inspect desde el ordenador, para ver errores
-        web = new WebView(this) {
-            // Lo que el teclado le dice al editor pasa por aquí: se avisa a la página cuando el teclado mueve el
-            // cursor (p. ej. deslizando sobre la barra espaciadora), para su lupa, y se guarda un registro corto
-            // para el diagnóstico (Ajustes → Barra móvil).
-            @Override
-            public InputConnection onCreateInputConnection(EditorInfo info) {
-                InputConnection ic = super.onCreateInputConnection(info);
-                return ic == null ? null : new ConexionTeclado(ic);
-            }
-        };
+        web = new WebView(this);
         setContentView(web);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -179,46 +165,6 @@ public class MainActivity extends Activity {
             o.put("escritura", escritura);
             ejecutar("(window.markdocsAbrirNativo||function(x){(window.__markdocsCola=window.__markdocsCola||[]).push(x)})(" + o + ")");
         } catch (Exception ignorado) { }
-    }
-
-    // ---------- teclado: cursor movido por el teclado y registro para el diagnóstico ----------
-    private final ArrayList<String> registroTeclado = new ArrayList<>();
-    private final long inicioRegistro = SystemClock.uptimeMillis();
-
-    private void anotarTeclado(String que) {
-        synchronized (registroTeclado) {
-            registroTeclado.add((SystemClock.uptimeMillis() - inicioRegistro) + " " + que);
-            if (registroTeclado.size() > 60) registroTeclado.remove(0);
-        }
-    }
-
-    private void cursorPorTeclado() {
-        ejecutar("window.markdocsCursorTeclado&&window.markdocsCursorTeclado()");
-    }
-
-    private class ConexionTeclado extends InputConnectionWrapper {
-        ConexionTeclado(InputConnection destino) { super(destino, true); }
-
-        @Override public boolean setSelection(int a, int b) { anotarTeclado("setSelection " + a + "," + b); cursorPorTeclado(); return super.setSelection(a, b); }
-
-        @Override public boolean sendKeyEvent(KeyEvent e) {
-            int k = e.getKeyCode();
-            boolean flecha = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN;
-            anotarTeclado("sendKeyEvent " + KeyEvent.keyCodeToString(k) + (e.getAction() == KeyEvent.ACTION_DOWN ? " ↓" : " ↑"));
-            if (flecha && e.getAction() == KeyEvent.ACTION_DOWN) cursorPorTeclado();
-            return super.sendKeyEvent(e);
-        }
-
-        @Override public boolean beginBatchEdit() { anotarTeclado("beginBatchEdit"); return super.beginBatchEdit(); }
-        @Override public boolean endBatchEdit() { anotarTeclado("endBatchEdit"); return super.endBatchEdit(); }
-        @Override public boolean finishComposingText() { anotarTeclado("finishComposingText"); return super.finishComposingText(); }
-        @Override public boolean setComposingRegion(int a, int b) { anotarTeclado("setComposingRegion " + a + "," + b); return super.setComposingRegion(a, b); }
-        @Override public boolean commitText(CharSequence t, int c) { anotarTeclado("commitText (" + (t == null ? 0 : t.length()) + ")"); return super.commitText(t, c); }
-        @Override public boolean setComposingText(CharSequence t, int c) { anotarTeclado("setComposingText (" + (t == null ? 0 : t.length()) + ")"); return super.setComposingText(t, c); }
-        @Override public boolean deleteSurroundingText(int a, int b) { anotarTeclado("deleteSurroundingText " + a + "," + b); return super.deleteSurroundingText(a, b); }
-        @Override public boolean performEditorAction(int a) { anotarTeclado("performEditorAction " + a); return super.performEditorAction(a); }
-        @Override public boolean requestCursorUpdates(int m) { anotarTeclado("requestCursorUpdates " + m); return super.requestCursorUpdates(m); }
-        @Override public boolean performPrivateCommand(String a, Bundle d) { anotarTeclado("performPrivateCommand " + a); return super.performPrivateCommand(a, d); }
     }
 
     private void ejecutar(final String js) {
@@ -504,11 +450,6 @@ public class MainActivity extends Activity {
         }
 
         // ---------- bóveda en una carpeta del móvil ----------
-        // Últimas órdenes del teclado (para el diagnóstico de la lupa).
-        @JavascriptInterface public String registroTeclado() {
-            synchronized (registroTeclado) { return ok(new JSONArray(registroTeclado)); }
-        }
-
         @JavascriptInterface public String permisoArchivos() { return ok(tienePermiso()); }
 
         @JavascriptInterface public void pedirPermisoArchivos() {
