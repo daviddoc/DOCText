@@ -6,7 +6,12 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
@@ -50,12 +55,18 @@ public class MainActivity extends Activity {
     private static final int PEDIR_ELEGIR = 3;
     private static final int PEDIR_CARPETA_DATOS = 4;
     private static final int PEDIR_ARCHIVOS_DATOS = 5;
+    private static final int PEDIR_CARPETA_BOVEDA = 6;
+    private static final int PEDIR_PERMISO_ARCHIVOS = 7;
     private static final String INICIO = "https://appassets.androidplatform.net/assets/index.html";
 
     private WebView web;
     private boolean lista = false;
     private final List<String> pendientes = new ArrayList<>();
+    // Bóveda activa: el almacenamiento propio de la app (raizApp) o una carpeta del móvil elegida por la persona
+    // (con el permiso «Acceso a todos los archivos», como Markor).
     private File raiz;
+    private File raizApp;
+    private boolean esperandoPermiso = false;
     private byte[] porGuardar;
     private String nombreGuardar;
     private ValueCallback<Uri[]> eleccion;
@@ -63,8 +74,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle estado) {
         super.onCreate(estado);
-        raiz = new File(getFilesDir(), "boveda");
-        raiz.mkdirs();
+        raizApp = new File(getFilesDir(), "boveda");
+        raizApp.mkdirs();
+        raiz = raizApp;
 
         WebView.setWebContentsDebuggingEnabled(true); // chrome://inspect desde el ordenador, para ver errores
         web = new WebView(this);
@@ -176,6 +188,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int pedido, int resultado, Intent datos) {
         super.onActivityResult(pedido, resultado, datos);
+        if (pedido == PEDIR_CARPETA_BOVEDA) {
+            JSONObject r = new JSONObject();
+            try {
+                if (resultado != RESULT_OK || datos == null || datos.getData() == null) r.put("ok", false).put("error", "cancelado");
+                else {
+                    File f = rutaDeArbol(datos.getData());
+                    if (f == null) r.put("ok", false).put("error", "Elige una carpeta del propio móvil o de la tarjeta SD (no de OneDrive ni de otra nube).");
+                    else r.put("ok", true).put("ruta", f.getAbsolutePath()).put("nombre", f.getName());
+                }
+            } catch (Exception e) { try { r.put("ok", false).put("error", String.valueOf(e.getMessage())); } catch (Exception ignorado) { } }
+            ejecutar("window.markdocsCarpetaBoveda&&window.markdocsCarpetaBoveda(" + r + ")");
+            return;
+        }
         if (pedido == PEDIR_ELEGIR) {
             if (eleccion != null) eleccion.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultado, datos));
             eleccion = null;
@@ -273,6 +298,73 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Al volver de los ajustes de Android (permiso «Acceso a todos los archivos»).
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (esperandoPermiso) {
+            esperandoPermiso = false;
+            ejecutar("window.markdocsPermisoArchivos&&window.markdocsPermisoArchivos(" + tienePermiso() + ")");
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int pedido, String[] permisos, int[] resultados) {
+        super.onRequestPermissionsResult(pedido, permisos, resultados);
+        if (pedido == PEDIR_PERMISO_ARCHIVOS) {
+            esperandoPermiso = false;
+            ejecutar("window.markdocsPermisoArchivos&&window.markdocsPermisoArchivos(" + tienePermiso() + ")");
+        }
+    }
+
+    private boolean tienePermiso() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return Environment.isExternalStorageManager();
+        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    // Carpeta elegida en el selector del sistema → ruta normal. Solo vale el almacenamiento del propio móvil
+    // (o la tarjeta SD): OneDrive, kDrive y otras nubes no tienen una ruta de verdad.
+    private static File rutaDeArbol(Uri u) {
+        if (!"com.android.externalstorage.documents".equals(u.getAuthority())) return null;
+        String id = DocumentsContract.getTreeDocumentId(u);
+        int dos = id.indexOf(':');
+        if (dos < 0) return null;
+        String vol = id.substring(0, dos), rel = id.substring(dos + 1);
+        File base = "primary".equalsIgnoreCase(vol) ? Environment.getExternalStorageDirectory() : new File("/storage/" + vol);
+        return rel.isEmpty() ? base : new File(base, rel);
+    }
+
+    private static int copiar(File desde, File hasta) throws IOException {
+        int n = 0;
+        File[] hijos = desde.listFiles();
+        if (hijos == null) return 0;
+        for (File h : hijos) {
+            File d = new File(hasta, h.getName());
+            if (h.isDirectory()) { d.mkdirs(); n += copiar(h, d); }
+            else if (!d.exists()) {
+                d.getParentFile().mkdirs();
+                try (InputStream i = new FileInputStream(h); OutputStream o = new FileOutputStream(d)) {
+                    byte[] b = new byte[16384];
+                    int k;
+                    while ((k = i.read(b)) > 0) o.write(b, 0, k);
+                }
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static int contarNotas(File dir) {
+        int n = 0;
+        File[] hijos = dir.listFiles();
+        if (hijos == null) return 0;
+        for (File h : hijos) {
+            if (h.getName().startsWith(".")) continue;
+            n += h.isDirectory() ? contarNotas(h) : 1;
+        }
+        return n;
+    }
+
     // ---------- utilidades ----------
     private static String ok(Object datos) {
         try { return new JSONObject().put("ok", true).put("datos", datos == null ? JSONObject.NULL : datos).toString(); }
@@ -354,6 +446,64 @@ public class MainActivity extends Activity {
                 o.write(texto.getBytes(StandardCharsets.UTF_8));
                 o.flush();
                 return ok(null);
+            } catch (Exception e) { return mal(e); }
+        }
+
+        // ---------- bóveda en una carpeta del móvil ----------
+        @JavascriptInterface public String permisoArchivos() { return ok(tienePermiso()); }
+
+        @JavascriptInterface public void pedirPermisoArchivos() {
+            runOnUiThread(() -> {
+                if (tienePermiso()) { ejecutar("window.markdocsPermisoArchivos&&window.markdocsPermisoArchivos(true)"); return; }
+                esperandoPermiso = true;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+                    catch (ActivityNotFoundException e) {
+                        try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+                        catch (ActivityNotFoundException x) { esperandoPermiso = false; ejecutar("window.markdocsPermisoArchivos&&window.markdocsPermisoArchivos(false)"); }
+                    }
+                } else {
+                    requestPermissions(new String[] { Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE }, PEDIR_PERMISO_ARCHIVOS);
+                }
+            });
+        }
+
+        @JavascriptInterface public void elegirCarpetaBoveda() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                try { startActivityForResult(i, PEDIR_CARPETA_BOVEDA); }
+                catch (ActivityNotFoundException e) { ejecutar("window.markdocsCarpetaBoveda&&window.markdocsCarpetaBoveda({ok:false,error:'no hay selector de carpetas'})"); }
+            });
+        }
+
+        // Documentos/MarkDocs: la carpeta que se propone la primera vez.
+        @JavascriptInterface public String carpetaPorDefecto() {
+            return ok(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "MarkDocs").getAbsolutePath());
+        }
+
+        // Cambia la bóveda activa: '' es el almacenamiento de la app; si no, una carpeta del móvil (se crea si no existe).
+        @JavascriptInterface public String usarBoveda(String ruta) {
+            try {
+                if (ruta == null || ruta.isEmpty()) { raiz = raizApp; return ok(""); }
+                if (!tienePermiso()) throw new IOException("falta el permiso «Acceso a todos los archivos»");
+                File d = new File(ruta);
+                if (!d.exists() && !d.mkdirs()) throw new IOException("no se pudo crear la carpeta " + ruta);
+                if (!d.isDirectory()) throw new IOException(ruta + " no es una carpeta");
+                if (!d.canWrite()) throw new IOException("no se puede escribir en " + ruta);
+                raiz = d.getCanonicalFile();
+                return ok(raiz.getAbsolutePath());
+            } catch (Exception e) { return mal(e); }
+        }
+
+        @JavascriptInterface public String notasEnApp() { return ok(contarNotas(raizApp)); }
+
+        // Copia el almacenamiento de la app a una carpeta, sin sobrescribir lo que ya haya allí.
+        @JavascriptInterface public String copiarAppA(String ruta) {
+            try {
+                File d = new File(ruta);
+                d.mkdirs();
+                if (d.getCanonicalPath().equals(raizApp.getCanonicalPath())) return ok(0);
+                return ok(copiar(raizApp, d));
             } catch (Exception e) { return mal(e); }
         }
 
