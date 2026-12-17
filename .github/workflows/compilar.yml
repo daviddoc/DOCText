@@ -1,4 +1,4 @@
-# Construye DOCA MarkDocs para Android (APK), Windows (.exe portable) y Linux (ejecutable) en cada cambio
+# Construye DOCText para Android (APK), Windows (.exe portable) y Linux (ejecutable) en cada cambio
 # (o a mano desde Actions → Compilar → Run workflow) y publica los tres en Releases → «última».
 name: Compilar
 
@@ -32,12 +32,12 @@ jobs:
       - name: Construir la APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - run: cp app/build/outputs/apk/release/app-release.apk DOCA_MarkDocs.apk
+      - run: cp app/build/outputs/apk/release/app-release.apk DOCText.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: DOCA_MarkDocs.apk
+          path: DOCText.apk
 
   exe:
     runs-on: windows-latest
@@ -64,12 +64,12 @@ jobs:
         run: npx --yes @tauri-apps/cli@^2 build --no-bundle
 
       - shell: bash
-        run: cp windows/src-tauri/target/release/doca-markdocs.exe DOCA_MarkDocs.exe
+        run: cp windows/src-tauri/target/release/doctext.exe DOCText.exe
 
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: DOCA_MarkDocs.exe
+          path: DOCText.exe
 
   linux:
     runs-on: ubuntu-22.04
@@ -101,14 +101,14 @@ jobs:
 
       - name: Ejecutable de Linux
         run: |
-          cp windows/src-tauri/target/release/doca-markdocs DOCA_MarkDocs-linux
-          strip DOCA_MarkDocs-linux || true
-          ldd DOCA_MarkDocs-linux | grep -E 'webkit|not found' || true
+          cp windows/src-tauri/target/release/doctext DOCText-linux
+          strip DOCText-linux || true
+          ldd DOCText-linux | grep -E 'webkit|not found' || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: DOCA_MarkDocs-linux
+          path: DOCText-linux
 
   publicar:
     needs: [apk, exe, linux]
@@ -124,8 +124,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ultima --repo "${{ github.repository }}" --yes --cleanup-tag || true
-          gh release create ultima salida/DOCA_MarkDocs.apk salida/DOCA_MarkDocs.exe salida/DOCA_MarkDocs-linux \
+          gh release create ultima salida/DOCText.apk salida/DOCText.exe salida/DOCText-linux \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "DOCA MarkDocs · compilación ${{ github.run_number }}" \
-            --notes "APK para Android, .exe portable para Windows y ejecutable de Linux (DOCA_MarkDocs-linux, usa el WebKitGTK 4.1 del sistema) de la compilación ${{ github.run_number }} (${{ github.sha }})."
+            --title "DOCText · compilación ${{ github.run_number }}" \
+            --notes "APK para Android, .exe portable para Windows y ejecutable de Linux (DOCText-linux, usa el WebKitGTK 4.1 del sistema) de la compilación ${{ github.run_number }} (${{ github.sha }})."

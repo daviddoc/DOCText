@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'es.doca.markdocs'
+    namespace 'es.doc.doctext'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'es.doca.markdocs'
+        applicationId 'es.doc.doctext'
         minSdk 26
         targetSdk 34 // 34: sin el «de borde a borde» obligatorio de Android 15 (la barra de estado no tapa la app)
         // Cada compilación de GitHub Actions sube el número: así cada APK se instala encima de la anterior.

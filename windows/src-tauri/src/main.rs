@@ -1,6 +1,6 @@
-// DOCA MarkDocs para Windows: la app web (www/index.html) en una ventana con el motor de Edge (WebView2),
+// DOCText para Windows: la app web (www/index.html) en una ventana con el motor de Edge (WebView2),
 // más unas órdenes para leer y escribir la carpeta de la bóveda directamente en el disco.
-// Portable: los datos de la ventana (ajustes, bóvedas recientes…) van en «DOCA_MarkDocs_datos» junto al .exe.
+// Portable: los datos de la ventana (ajustes, bóvedas recientes…) van en «DOCText_datos» junto al .exe.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -140,7 +140,7 @@ async fn leer_b64(raiz: String, rel: String) -> Result<String, String> {
     aparte(move || Ok(B64.encode(fs::read(ruta(&raiz, &rel)?).map_err(err)?))).await
 }
 
-// Registro de diagnóstico: DOCA_MarkDocs_datos/registro.txt (errores de la ventana y avance del indexado).
+// Registro de diagnóstico: DOCText_datos/registro.txt (errores de la ventana y avance del indexado).
 #[tauri::command]
 async fn registrar(app: tauri::AppHandle, texto: String) -> Result<(), String> {
     use std::io::Write;
@@ -214,7 +214,7 @@ async fn guardar_como(app: tauri::AppHandle, nombre: String, datos: String) -> R
     Ok(Some(p.to_string_lossy().into_owned()))
 }
 
-// Notas sueltas sin guardar (sin bóveda abierta): DOCA_MarkDocs_datos/Borradores junto al .exe
+// Notas sueltas sin guardar (sin bóveda abierta): DOCText_datos/Borradores junto al .exe
 // o, si ahí no se puede escribir, en la carpeta de datos de la app del usuario.
 #[tauri::command]
 async fn carpeta_borradores(app: tauri::AppHandle) -> Result<String, String> {
@@ -228,7 +228,7 @@ async fn carpeta_borradores(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 // Carpeta donde está el programa (la del .AppImage en Linux, no la del montaje de solo lectura). La app busca ahí
-// «.markdocs» con el perfil (snippets, etiquetas, personas y ajustes) cuando la bóveda no lo tiene: sirve para llevar
+// «.doctext» con el perfil (snippets, etiquetas, personas y ajustes) cuando la bóveda no lo tiene: sirve para llevar
 // el .exe en un pendrive junto a sus datos.
 #[tauri::command]
 async fn carpeta_programa() -> Option<String> {
@@ -239,14 +239,20 @@ async fn carpeta_programa() -> Option<String> {
     Some(base.parent()?.to_string_lossy().into_owned())
 }
 
-// «DOCA_MarkDocs_datos» junto al .exe (o al .AppImage), si se puede escribir ahí (en un pendrive, por ejemplo).
+// «DOCText_datos» junto al .exe (o al .AppImage), si se puede escribir ahí (en un pendrive, por ejemplo).
 fn carpeta_datos() -> Option<PathBuf> {
     // En un AppImage el ejecutable vive en un montaje de solo lectura: los datos van junto al propio .AppImage.
     let base = match std::env::var_os("APPIMAGE") {
         Some(a) => PathBuf::from(a),
         None => std::env::current_exe().ok()?,
     };
-    let d = base.parent()?.join("DOCA_MarkDocs_datos");
+    let padre = base.parent()?;
+    let d = padre.join("DOCText_datos");
+    // Antes se llamaba «DOCA_MarkDocs_datos»: se pasa a la nueva (ajustes, bóvedas recientes y borradores).
+    let antigua = padre.join("DOCA_MarkDocs_datos");
+    if !d.exists() && antigua.is_dir() {
+        let _ = fs::rename(&antigua, &d);
+    }
     fs::create_dir_all(&d).ok()?;
     let prueba = d.join(".prueba");
     fs::write(&prueba, b"ok").ok()?;
@@ -273,7 +279,10 @@ fn integrar_escritorio() -> Option<()> {
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
     let iconos = datos.join("icons");
-    let icono = iconos.join("doca-markdocs.png");
+    let icono = iconos.join("doctext.png");
+    // Restos de cuando el programa se llamaba DOCA MarkDocs.
+    let _ = fs::remove_file(iconos.join("doca-markdocs.png"));
+    let _ = fs::remove_file(datos.join("applications").join("DOCA_MarkDocs-linux.desktop"));
     let png: &[u8] = include_bytes!("../icons/icon.png");
     if fs::read(&icono).ok().as_deref() != Some(png) {
         fs::create_dir_all(&iconos).ok()?;
@@ -282,7 +291,7 @@ fn integrar_escritorio() -> Option<()> {
     // Exec: ruta entre comillas, escapando lo que pide la especificación de .desktop.
     let ruta = exe.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$").replace('%', "%%");
     let contenido = format!(
-        "[Desktop Entry]\nType=Application\nName=DOCA MarkDocs\nComment=Editor y visor de Markdown\nExec=\"{ruta}\"\nIcon={}\nTerminal=false\nCategories=Office;TextEditor;\nStartupWMClass={nombre}\nStartupNotify=true\n",
+        "[Desktop Entry]\nType=Application\nName=DOCText\nComment=Editor y visor de Markdown\nExec=\"{ruta}\"\nIcon={}\nTerminal=false\nCategories=Office;TextEditor;\nStartupWMClass={nombre}\nStartupNotify=true\n",
         icono.to_string_lossy()
     );
     let apps = datos.join("applications");
@@ -313,7 +322,7 @@ fn main() {
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("DOCA MarkDocs")
+                .title("DOCText")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(480.0, 360.0)
                 // Sin esto, Windows se queda los arrastres y no funcionan los de la app (mover notas, soltar archivos).
@@ -325,5 +334,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("no se pudo arrancar DOCA MarkDocs");
+        .expect("no se pudo arrancar DOCText");
 }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DOCA MarkDocs",
+  "productName": "DOCText",
   "version": "0.1.0",
-  "identifier": "es.doca.markdocs",
+  "identifier": "es.doc.doctext",
   "build": {
     "frontendDist": "../www"
   },

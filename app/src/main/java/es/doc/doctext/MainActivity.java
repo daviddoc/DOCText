@@ -1,4 +1,4 @@
-package es.doca.markdocs;
+package es.doc.doctext;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -41,11 +41,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * DOCA MarkDocs para Android: la app web (assets/index.html) dentro de un WebView, con un puente
+ * DOCText para Android: la app web (assets/index.html) dentro de un WebView, con un puente
  * (window.MarkDocsAndroid) para
  *  - leer y escribir los archivos que llegan con «Abrir con» (MiXplorer, Gestor de Archivos Plus…)
  *    o que se eligen con el selector del sistema (OneDrive, Descargas…), en su sitio (content://…);
- *  - el almacenamiento propio de la app (carpeta «boveda»): configuración (.markdocs), plugins y notas nuevas;
+ *  - el almacenamiento propio de la app (carpeta «boveda»): configuración (.doctext), plugins y notas nuevas;
  *  - guardar lo que se exporta (PDF, Word…) con el selector del sistema.
  * Todas las funciones del puente devuelven JSON: { "ok": true, "datos": … } o { "ok": false, "error": "…" }.
  */
@@ -405,7 +405,7 @@ public class MainActivity extends Activity {
         File[] hijos = dir.listFiles();
         if (hijos == null) return;
         for (File h : hijos) {
-            if (h.getName().startsWith(".")) continue; // la configuración (.markdocs) no sale en la lista
+            if (h.getName().startsWith(".")) continue; // la configuración (.doctext) no sale en la lista
             String ruta = pre.isEmpty() ? h.getName() : pre + "/" + h.getName();
             out.put(new JSONObject().put("path", ruta).put("kind", h.isDirectory() ? "folder" : "file"));
             if (h.isDirectory()) recorrer(h, ruta, out);
@@ -476,9 +476,9 @@ public class MainActivity extends Activity {
             });
         }
 
-        // Documentos/MarkDocs: la carpeta que se propone la primera vez.
+        // Documentos/DOCText: la carpeta que se propone la primera vez.
         @JavascriptInterface public String carpetaPorDefecto() {
-            return ok(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "MarkDocs").getAbsolutePath());
+            return ok(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "DOCText").getAbsolutePath());
         }
 
         // Cambia la bóveda activa: '' es el almacenamiento de la app; si no, una carpeta del móvil (se crea si no existe).
@@ -586,7 +586,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        // ---------- carpeta o archivos de datos del perfil (.markdocs: snippets, etiquetas, personas, ajustes) ----------
+        // ---------- carpeta o archivos de datos del perfil (.doctext: snippets, etiquetas, personas, ajustes) ----------
         // Elegir una carpeta (con permiso permanente). El resultado llega a markdocsCarpetaDatos({ ok, uri, nombre }).
         @JavascriptInterface public void elegirCarpetaDatos() {
             runOnUiThread(() -> {

@@ -1,7 +1,7 @@
 [package]
-name = "doca-markdocs"
+name = "doctext"
 version = "0.1.0"
-description = "DOCA MarkDocs: editor y visor de Markdown"
+description = "DOCText: editor y visor de Markdown"
 edition = "2021"
 
 [build-dependencies]
