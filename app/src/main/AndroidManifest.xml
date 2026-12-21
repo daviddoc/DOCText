@@ -4,6 +4,8 @@
 
     <!-- Solo para enlaces e imágenes de internet que haya dentro de las notas. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Actualizaciones: abrir el instalador con el APK nuevo descargado -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Bóveda en una carpeta del móvil (como Markor). Android 11 o posterior: «Acceso a todos los archivos»;
          Android 8 a 10: leer y escribir el almacenamiento. Se pide solo al elegir una carpeta. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />

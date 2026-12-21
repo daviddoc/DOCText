@@ -3,6 +3,8 @@
 // Portable: los datos de la ventana (ajustes, bóvedas recientes…) van en «DOCText_datos» junto al .exe.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actualizacion;
+
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde::Serialize;
 use std::fs;
@@ -321,6 +323,9 @@ fn integrar_escritorio() -> Option<()> {
 }
 
 fn main() {
+    // Si viene de una actualización, espera a que la versión anterior se cierre; y borra lo que esta dejó.
+    actualizacion::esperar_si_toca();
+    actualizacion::limpiar();
     #[cfg(target_os = "linux")]
     let _ = integrar_escritorio();
     // En Linux (sobre todo dentro de un AppImage) el WebKitWebProcess se cae con la aceleración gráfica del sistema:
@@ -335,7 +340,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
-            elegir_carpeta, guardar_como, carpeta_borradores, carpeta_programa, registrar, abrir_web
+            elegir_carpeta, guardar_como, carpeta_borradores, carpeta_programa, registrar, abrir_web,
+            actualizacion::actualizacion_info, actualizacion::actualizacion_comprobar, actualizacion::actualizacion_instalar
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

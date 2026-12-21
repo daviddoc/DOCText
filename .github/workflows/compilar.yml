@@ -119,12 +119,33 @@ jobs:
           path: salida
           merge-multiple: true
 
+      # Lo que leen las apps para saber si hay una compilación más nueva (y comprobar la descarga): uno por plataforma.
+      - name: Información de la compilación (.json)
+        run: |
+          cd salida
+          for par in android:DOCText.apk windows:DOCText.exe linux:DOCText-linux; do
+            plataforma="${par%%:*}"; archivo="${par#*:}"
+            cat > "DOCText-$plataforma.json" <<FIN
+          {
+            "plataforma": "$plataforma",
+            "compilacion": ${{ github.run_number }},
+            "commit": "${GITHUB_SHA:0:7}",
+            "fecha": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "archivo": "$archivo",
+            "tamano": $(wc -c < "$archivo" | tr -d ' '),
+            "sha256": "$(sha256sum "$archivo" | cut -d' ' -f1)"
+          }
+          FIN
+            cat "DOCText-$plataforma.json"
+          done
+
       - name: Publicar en Releases («última»)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ultima --repo "${{ github.repository }}" --yes --cleanup-tag || true
           gh release create ultima salida/DOCText.apk salida/DOCText.exe salida/DOCText-linux \
+            salida/DOCText-android.json salida/DOCText-windows.json salida/DOCText-linux.json \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "DOCText · compilación ${{ github.run_number }}" \

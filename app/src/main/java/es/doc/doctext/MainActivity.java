@@ -431,6 +431,20 @@ public class MainActivity extends Activity {
     private class Puente {
         @JavascriptInterface public String version() { return ok(BuildConfig.VERSION_NAME); }
 
+        // Actualizaciones (Actualizacion.java): la respuesta llega a window.markdocsActualizacion / …Avance.
+        @JavascriptInterface public String actualizacionInfo() {
+            long c = Actualizacion.compilacionActual();
+            return ok(c > 0 ? c : null);
+        }
+        @JavascriptInterface public void actualizacionComprobar(boolean manual) { Actualizacion.comprobar(MainActivity.this::ejecutar, manual); }
+        @JavascriptInterface public void actualizacionDescargar(String compilacion) {
+            long n = 0;
+            try { n = Long.parseLong(compilacion); } catch (Exception ignorado) { }
+            final long c = n;
+            runOnUiThread(() -> Actualizacion.descargar(MainActivity.this, MainActivity.this::ejecutar, c));
+        }
+        @JavascriptInterface public void actualizacionNavegador() { runOnUiThread(() -> Actualizacion.enNavegador(MainActivity.this)); }
+
         @JavascriptInterface public String leerUri(String uri) {
             try { return ok(new String(leerTodo(getContentResolver().openInputStream(Uri.parse(uri))), StandardCharsets.UTF_8)); }
             catch (Exception e) { return mal(e); }
