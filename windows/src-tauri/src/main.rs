@@ -97,6 +97,23 @@ fn escribir_bytes(p: &Path, datos: &[u8]) -> Result<(), String> {
     fs::write(p, datos).map_err(err)
 }
 
+// Abre una dirección web (o de correo o teléfono) en el programa del sistema: la ventana de la app no abre pestañas.
+#[tauri::command]
+async fn abrir_web(url: String) -> Result<(), String> {
+    let u = url.trim();
+    let minus = u.to_ascii_lowercase();
+    if !["http://", "https://", "mailto:", "tel:"].iter().any(|p| minus.starts_with(p)) {
+        return Err("Solo se abren direcciones web, de correo o de teléfono".into());
+    }
+    #[cfg(target_os = "windows")]
+    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", u]).spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(u).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(u).spawn();
+    r.map(|_| ()).map_err(|e| format!("No se pudo abrir el enlace: {e}"))
+}
+
 #[tauri::command]
 async fn existe(raiz: String) -> bool {
     Path::new(&raiz).is_dir()
@@ -318,7 +335,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
-            elegir_carpeta, guardar_como, carpeta_borradores, carpeta_programa, registrar
+            elegir_carpeta, guardar_como, carpeta_borradores, carpeta_programa, registrar, abrir_web
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
