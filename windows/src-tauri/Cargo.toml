@@ -1,7 +1,7 @@
 [package]
 name = "doctext"
 # Única fuente de la versión: de aquí la leen Tauri, Android (app/build.gradle) y scripts/version.py.
-version = "0.1.0"
+version = "0.2.0"
 description = "DOCText: editor y visor de Markdown"
 edition = "2021"
 

@@ -8,6 +8,8 @@ publicar, el flujo «Publicar versión» las pasa a su número
 
 ## [Sin publicar]
 
+## [0.2.0] - 2026-12-27
+
 ### Nuevas funcionalidades
 
 - **Versiones con número y novedades.** Cada versión se publica por separado en GitHub, con sus notas. El aviso de actualización dice qué versión hay y, en Ajustes → Actualizaciones, se ven la fecha, el tamaño y las novedades.
