@@ -1,0 +1,8 @@
+{
+  "id": "ejemplo",
+  "name": "Ejemplo: tareas y fecha",
+  "version": "1.0.0",
+  "minApi": 1,
+  "author": "DOCText",
+  "description": "Plugin de muestra: inserta la fecha, cuenta las tareas pendientes, panel de tareas y bloque «lista-notas»."
+}

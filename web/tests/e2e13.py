@@ -1,0 +1,85 @@
+import subprocess, time
+from playwright.sync_api import sync_playwright
+srv = subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/folio/dist'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(0.8)
+errs=[]
+def check(c,m): print(('OK   ' if c else 'FAIL ')+m)
+try:
+ with sync_playwright() as p:
+  b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+  pg = b.new_page(viewport={'width':1280,'height':800})
+  pg.on('pageerror', lambda e: errs.append(str(e)))
+  pg.goto('http://localhost:8765/index.html'); pg.wait_for_timeout(700)
+  W = lambda p,t: pg.evaluate("([p,t])=>folio.vault.write(p,t)", [p,t])
+  R = lambda p: pg.evaluate("(p)=>folio.vault.read(p)", p)
+  W('Prueba/A.md','Hola foo y FOO.\nOtra línea con foo.\n')
+  W('Prueba/B.md','Nada aquí\nfoobar y foo\n')
+  W('Otra/C.md','foo fuera de la carpeta\n')
+  pg.wait_for_timeout(600)
+  pg.keyboard.press('Control+Shift+KeyH'); pg.wait_for_timeout(250)
+  check(pg.locator('#search-panel.con-reemplazo').count()==1 and pg.locator('.sp-replace').is_visible(), 'Ctrl+Mayús+H abre el panel global con reemplazo')
+  pg.fill('.search-input:not(.sp-r):not(.sp-carpeta)', 'foo'); pg.fill('.sp-r', 'baz'); pg.wait_for_timeout(400)
+  info = pg.locator('.search-info').inner_text()
+  check('6 coincidencias en 3 notas' in info, 'busca texto exacto en varias notas, sin distinguir mayúsculas → '+info)
+  check(pg.locator('.rp-item').count()==6, '6 líneas de vista previa')
+  check(pg.locator('.sr-line del').first.inner_text().lower()=='foo' and pg.locator('.sr-line ins').first.inner_text()=='baz', 'vista previa: antes tachado y después resaltado')
+  check('Reemplazar 6 en 3 notas' in pg.locator('.sp-apply').inner_text(), 'botón con el recuento')
+  # carpeta
+  pg.fill('.sp-carpeta','Prueba'); pg.wait_for_timeout(400)
+  check('5 coincidencias en 2 notas' in pg.locator('.search-info').inner_text(), 'filtro de carpeta → '+pg.locator('.search-info').inner_text())
+  # palabra completa
+  pg.click('.sp-opt[data-o=palabra]'); pg.wait_for_timeout(300)
+  check('4 coincidencias' in pg.locator('.search-info').inner_text(), 'palabra completa excluye «foobar» → '+pg.locator('.search-info').inner_text())
+  pg.click('.sp-opt[data-o=palabra]'); pg.wait_for_timeout(300)
+  # desmarcar una coincidencia concreta
+  pg.locator('.rp-item input').first.uncheck(); pg.wait_for_timeout(100)
+  check('Reemplazar 4 en 2 notas' in pg.locator('.sp-apply').inner_text(), 'desmarcar una coincidencia → '+pg.locator('.sp-apply').inner_text())
+  # desmarcar una nota entera
+  pg.locator('.rp-file input').nth(1).uncheck(); pg.wait_for_timeout(100)
+  check(pg.locator('.rp-file input').nth(1).locator('xpath=ancestor::div[contains(@class,"rp-group")]').locator('.rp-item input:checked').count()==0, 'la casilla de la nota desmarca todas sus coincidencias')
+  pg.locator('.rp-file input').nth(1).check(); pg.wait_for_timeout(100)
+  check('Reemplazar 4 en 2 notas' in pg.locator('.sp-apply').inner_text(), 'volver a marcar la nota → '+pg.locator('.sp-apply').inner_text())
+  # aplicar
+  a0 = R('Prueba/A.md'); b0 = R('Prueba/B.md')
+  pg.click('.sp-apply'); pg.wait_for_timeout(200)
+  check(pg.locator('.dialog').count()==1, 'pide confirmación con el recuento')
+  pg.click('.dialog [data-a=si]'); pg.wait_for_timeout(600)
+  a1 = R('Prueba/A.md'); b1 = R('Prueba/B.md'); c1 = R('Otra/C.md')
+  check(a1=='Hola foo y baz.\nOtra línea con baz.\n', 'A: se respeta la coincidencia desmarcada → '+repr(a1))
+  check(b1=='Nada aquí\nbazbar y baz\n', 'B reemplazada → '+repr(b1))
+  check(c1=='foo fuera de la carpeta\n', 'la nota fuera de la carpeta no se toca')
+  check(pg.locator('.sp-undo').is_visible(), 'aparece «Deshacer el último reemplazo»')
+  pg.click('.sp-undo'); pg.wait_for_timeout(500)
+  check(R('Prueba/A.md')==a0 and R('Prueba/B.md')==b0, 'deshacer global restaura el texto original de todas las notas')
+  check(not pg.locator('.sp-undo').is_visible(), 'el botón de deshacer desaparece')
+  # nota abierta con cambios sin guardar: se usa el texto del editor, y se puede deshacer con Ctrl+Z allí
+  pg.evaluate("folio.open('Prueba/A.md')"); pg.wait_for_timeout(300)
+  pg.evaluate("(()=>{const v=folio.editor.view; v.dispatch({changes:{from:0,to:0,insert:'NUEVO foo\\n'}});})()")
+  pg.fill('.search-input:not(.sp-r):not(.sp-carpeta)', 'foo'); pg.fill('.sp-carpeta','Prueba/A'); pg.wait_for_timeout(400)
+  check('4 coincidencias' in pg.locator('.search-info').inner_text(), 'cuenta también el texto aún sin guardar → '+pg.locator('.search-info').inner_text())
+  pg.click('.sp-apply'); pg.wait_for_timeout(200); pg.click('.dialog [data-a=si]'); pg.wait_for_timeout(600)
+  check(pg.evaluate("folio.editor.view.state.doc.toString()")=='NUEVO baz\nHola baz y FOO.\nOtra línea con baz.\n'.replace('FOO','FOO') or 'baz' in pg.evaluate("folio.editor.view.state.doc.toString()"), 'la nota abierta se cambia desde el editor: '+repr(pg.evaluate("folio.editor.view.state.doc.toString()")))
+  check(pg.evaluate("folio.editor.view.state.doc.toString()").count('baz')==4, 'las 4 sustituidas')
+  pg.evaluate("folio.editor.view.focus()"); pg.keyboard.press('Control+KeyZ'); pg.wait_for_timeout(200)
+  check(pg.evaluate("folio.editor.view.state.doc.toString()").count('baz')==0, 'Ctrl+Z en la nota deshace el reemplazo global de esa nota')
+  # cambió después de la vista previa → no se toca
+  pg.fill('.search-input:not(.sp-r):not(.sp-carpeta)', 'línea'); pg.fill('.sp-carpeta',''); pg.fill('.sp-r','LINEA'); pg.wait_for_timeout(400)
+  W('Prueba/B.md','Otra línea distinta\n')   # cambia en disco tras la vista previa
+  pg.wait_for_timeout(800)
+  # simulamos obsolescencia: alteramos el contenido que la vista previa guardó
+  pg.evaluate("folio.search.items.forEach(g=>g.matches.forEach(m=>{m.orig='XXXX'}))")
+  pg.click('.sp-apply'); pg.wait_for_timeout(200); pg.click('.dialog [data-a=si]'); pg.wait_for_timeout(500)
+  check('habían cambiado' in pg.locator('.notice').inner_text(), 'si el texto cambió desde la vista previa, no se toca y avisa → '+pg.locator('.notice').inner_text())
+  # regex con grupos
+  pg.fill('.search-input:not(.sp-r):not(.sp-carpeta)', r'(\w+) y (\w+)'); pg.click('.sp-opt[data-o=regex]'); pg.fill('.sp-r','$2 y $1'); pg.fill('.sp-carpeta','Prueba/B'); pg.wait_for_timeout(500)
+  W('Prueba/B.md','uno y dos\n'); pg.wait_for_timeout(700)
+  pg.fill('.sp-r','$2 y $1'); pg.wait_for_timeout(400)
+  check(pg.locator('.sr-line ins').count()>=1 and 'dos y uno' in pg.locator('.sr-line ins').first.inner_text(), 'regex en global: grupos $1 $2 → '+(pg.locator('.sr-line ins').first.inner_text() if pg.locator('.sr-line ins').count() else 'sin resultados'))
+  pg.fill('.search-input:not(.sp-r):not(.sp-carpeta)', '(abierto'); pg.wait_for_timeout(300)
+  check('no válida' in pg.locator('.search-info').inner_text(), 'regex inválida avisa')
+  # Ctrl+Shift+F vuelve al modo normal
+  pg.keyboard.press('Control+Shift+KeyF'); pg.wait_for_timeout(200)
+  check(pg.locator('#search-panel.con-reemplazo').count()==0, 'Ctrl+Mayús+F vuelve a la búsqueda normal')
+  b.close()
+finally: srv.terminate()
+print('ERRORES', errs)

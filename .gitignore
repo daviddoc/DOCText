@@ -9,3 +9,8 @@ windows/src-tauri/target/
 windows/src-tauri/gen/
 __pycache__/
 dist/
+node_modules/
+# Código web: copias de una agenda y unos procesos reales, solo para probar en local (tienen datos personales)
+web/agenda/test/AGENDA.md
+web/agenda/test/PROCESOS.md
+web/tests/e2e16.py

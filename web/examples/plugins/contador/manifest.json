@@ -1,0 +1,9 @@
+{
+  "id": "contador",
+  "name": "Contador de caracteres",
+  "version": "1.3.0",
+  "minApi": "1.5",
+  "author": "DOCText",
+  "description": "Un bloque «```contador:280» cuenta sus caracteres y los compara con el máximo: junto al bloque (editor y lectura) y/o en la barra inferior, según los ajustes del plugin. «Insertar contador» (Ctrl+Alt+I) crea el bloque; el botón ⧉ copia su texto.",
+  "sinBoveda": true
+}

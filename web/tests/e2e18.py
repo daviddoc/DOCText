@@ -1,0 +1,115 @@
+import subprocess, time, sys
+from playwright.sync_api import sync_playwright
+srv = subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/folio/dist'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(0.8)
+errs=[]
+def check(c,m): print(('OK   ' if c else 'FAIL ')+m, flush=True)
+try:
+ with sync_playwright() as p:
+  b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+  ctx = b.new_context(viewport={'width':1400,'height':800}); pg = ctx.new_page()
+  pg.on('pageerror', lambda e: errs.append(str(e)))
+  pg.goto('http://localhost:8765/index.html'); pg.wait_for_timeout(1200)
+  E = pg.evaluate
+  # ---- margen
+  E("folio.open('Bienvenida.md')"); pg.wait_for_timeout(500)
+  izq = E("document.querySelector('.cm-content').getBoundingClientRect().left - document.querySelector('.cm-scroller').getBoundingClientRect().left")
+  check(izq < 80, f'el texto va pegado a la izquierda (hueco {izq:.0f}px)')
+  E("localStorage.setItem('folio:anchoTexto','\"centrado\"')"); pg.reload(); pg.wait_for_timeout(1000)
+  E("folio.open('Bienvenida.md')"); pg.wait_for_timeout(500)
+  izq2 = E("document.querySelector('.cm-content').getBoundingClientRect().left - document.querySelector('.cm-scroller').getBoundingClientRect().left")
+  check(izq2 > 100, f'con «centrado» vuelve el ancho legible (hueco {izq2:.0f}px)')
+  E("localStorage.removeItem('folio:anchoTexto')")
+  # ---- cursor
+  E("localStorage.setItem('folio:cursorForma','\"bloque\"'); localStorage.setItem('folio:cursorColor','\"#2fd4a0\"'); localStorage.setItem('folio:cursorParpadeo','false')")
+  pg.reload(); pg.wait_for_timeout(1000)
+  E("folio.open('Bienvenida.md')"); pg.wait_for_timeout(500)
+  E("(()=>{const v=folio.editor.view; const i=v.state.doc.toString().indexOf('portable')+1; v.focus(); v.dispatch({selection:{anchor:i}});})()"); pg.wait_for_timeout(400)
+  info = E("(()=>{const e=document.querySelector('.cm-cursor-char'); const r=e.getBoundingClientRect(); return [r.width, getComputedStyle(e).backgroundColor, getComputedStyle(e).color, e.textContent]})()")
+  check(info[0] > 4 and info[3]=='o', f'cursor de bloque sobre la letra «{info[3]}» ({info[0]:.1f}px)')
+  check(('0.83' in info[1] or '212' in info[1]), f'color del cursor aplicado ({info[1]})')
+  check(info[2]=='rgb(0, 0, 0)', f'la letra bajo el cursor es negra con un color claro ({info[2]})')
+  check(E("getComputedStyle(document.querySelector('.cm-cursor-char')).animationName")=='none', 'sin parpadeo (carácter)')
+  # final de línea: no hay carácter, queda el bloque de la capa
+  E("(()=>{const v=folio.editor.view; const l=v.state.doc.line(1); v.dispatch({selection:{anchor:l.to}});})()"); pg.wait_for_timeout(300)
+  check(E("document.querySelectorAll('.cm-cursor-char').length")==0 and E("getComputedStyle(document.querySelector('.cm-cursor')).display")!='none', 'al final de línea queda el bloque de la capa')
+  check(E("getComputedStyle(document.querySelector('.cm-cursorLayer')).animationName")=='none', 'sin parpadeo')
+  E("localStorage.setItem('folio:cursorForma','\"barra\"'); localStorage.setItem('folio:cursorParpadeo','true'); localStorage.removeItem('folio:cursorColor')")
+  pg.reload(); pg.wait_for_timeout(1000)
+  E("folio.open('Bienvenida.md')"); pg.wait_for_timeout(400)
+  E("folio.editor.view.focus()"); pg.wait_for_timeout(300)
+  check(E("getComputedStyle(document.querySelector('.cm-cursor')).borderLeftStyle")!='none', 'cursor de barra por defecto')
+  # ---- buscador del esquema con atajo
+  E("folio.open('Proyectos/Plan DOCText.md')"); pg.wait_for_timeout(500)
+  E("folio.editor.view.focus()")
+  E("folio.toggleRight(true)")
+  pg.keyboard.press('Control+Alt+e'); pg.wait_for_timeout(500)
+  check(E("!document.querySelector('#app').classList.contains('right-hidden')"), 'el atajo abre el panel derecho')
+  check(E("document.querySelector('.rp-tab.on').dataset.v")=='esquema', 'muestra el esquema')
+  check(E("document.activeElement.classList.contains('rp-q')"), 'el foco está en el buscador')
+  n0 = pg.locator('.rp-heading').count()
+  pg.keyboard.type('tbl'); pg.wait_for_timeout(250)
+  hs = [h.replace('\n','') for h in pg.locator('.rp-heading').all_inner_texts()]
+  print('   resultados:', hs)
+  check(0 < len(hs) < n0 and any('Tabla sin alinear' in h for h in hs), 'fuzzy: «tbl» encuentra «Tabla sin alinear»')
+  check(pg.locator('.rp-heading mark').count()>0, 'resalta las letras que coinciden')
+  pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(100)
+  check(E("document.activeElement.classList.contains('rp-heading')"), 'flecha abajo pasa a los resultados')
+  pg.keyboard.press('ArrowUp'); pg.wait_for_timeout(100)
+  check(E("document.activeElement.classList.contains('rp-q')"), 'flecha arriba desde el primero vuelve al buscador')
+  pg.keyboard.press('ArrowDown'); pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+  linea = E("folio.editor.view.state.doc.lineAt(folio.editor.view.state.selection.main.head).text")
+  check('Tabla' in linea, f'Intro lleva el cursor al encabezado ({linea!r})')
+  check(E("folio.editor.view.hasFocus"), 'y el foco vuelve al editor')
+  # Intro en el buscador va al primer resultado
+  pg.keyboard.press('Control+Alt+e'); pg.wait_for_timeout(300)
+  pg.keyboard.type('fase'); pg.keyboard.press('Enter'); pg.wait_for_timeout(400)
+  check('Fase' in E("folio.editor.view.state.doc.lineAt(folio.editor.view.state.selection.main.head).text"), 'Intro en el buscador va al mejor resultado')
+  # Esc limpia y luego sale
+  pg.keyboard.press('Control+Alt+e'); pg.wait_for_timeout(300)
+  check(E("document.querySelector('.rp-q').value")=='fase', 'el buscador recuerda la consulta')
+  pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
+  check(E("document.querySelector('.rp-q').value")=='' , 'Esc borra la consulta')
+  pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+  check(E("folio.editor.view.hasFocus"), 'otro Esc devuelve el foco al editor')
+  # ---- etiquetas: buscar y renombrar
+  E("folio.right.show('etiquetas')"); pg.wait_for_timeout(300)
+  pg.fill('.rp-q','fol'); pg.wait_for_timeout(250)
+  tags = pg.locator('.rp-tag').all_inner_texts(); print('   tags:', [t.replace('\n',' ') for t in tags])
+  check(len(tags)>=2, 'buscar etiquetas con fuzzy')
+  pg.fill('.rp-q',''); pg.wait_for_timeout(200)
+  antes = {f:E(f"folio.vault.read({f!r})") for f in ['Bienvenida.md','Proyectos/Plan DOCText.md']}
+  fila = pg.locator('.rp-tag-fila', has=pg.locator('.rp-tag[data-tag="folio"]'))
+  fila.hover(); fila.locator('.rp-edit[data-editar]').click(); pg.wait_for_timeout(200)
+  check(pg.locator('.rp-tag-editar').count()==1, 'el lápiz abre la edición de la etiqueta')
+  pg.keyboard.press('Control+a'); pg.keyboard.type('editor/folio')
+  pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+  check(pg.locator('.dialog-title').count()==1 and 'editor/folio' in pg.locator('.dialog-title').inner_text(), 'pide confirmar y dice cuántas notas')
+  print('   ', pg.locator('.dialog-title').inner_text())
+  pg.keyboard.press('Enter'); pg.wait_for_timeout(900)
+  despues = {f:E(f"folio.vault.read({f!r})") for f in antes}
+  check('#editor/folio #demo' in despues['Bienvenida.md'] and '#folio' not in despues['Bienvenida.md'].replace('#editor/folio',''), 'Bienvenida: #folio → #editor/folio')
+  check('#editor/folio' in despues['Proyectos/Plan DOCText.md'] and '#proyecto/folio #editor/folio' in despues['Proyectos/Plan DOCText.md'], 'Plan DOCText: cambiada también, sin tocar #proyecto/folio')
+  names = [t.replace('\n',' ') for t in pg.locator('.rp-tag').all_inner_texts()]
+  check(any('folio' in t and 'editor' in t.lower() or t.startswith('#folio') for t in names) , 'la lista de etiquetas se actualiza'); print('   ', names)
+  E("folio.commands.run('deshacer-reemplazo-global')"); pg.wait_for_timeout(700)
+  vuelta = {f:E(f"folio.vault.read({f!r})") for f in antes}
+  check(vuelta==antes, 'se puede deshacer el renombrado')
+  # cancelar
+  fila = pg.locator('.rp-tag-fila', has=pg.locator('.rp-tag[data-tag="demo"]'))
+  fila.hover(); fila.locator('.rp-edit[data-editar]').click(); pg.keyboard.type('x'); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
+  check(pg.locator('.rp-tag-editar').count()==0 and pg.locator('.dialog-title').count()==0, 'Esc cancela sin tocar nada')
+  # nombre inválido
+  fila = pg.locator('.rp-tag-fila', has=pg.locator('.rp-tag[data-tag="demo"]'))
+  fila.hover(); fila.locator('.rp-edit[data-editar]').click(); pg.keyboard.press('Control+a'); pg.keyboard.type('mal nombre!'); pg.keyboard.press('Enter'); pg.wait_for_timeout(300)
+  check(pg.locator('.dialog-title').count()==0 and 'no válido' in pg.locator('.notice').inner_text().lower(), 'nombre no válido: avisa y no cambia')
+  # F2
+  pg.locator('.rp-tag[data-tag="ideas"]').focus(); pg.keyboard.press('F2'); pg.wait_for_timeout(200)
+  check(pg.locator('.rp-tag-editar').count()==1, 'F2 edita la etiqueta enfocada'); pg.keyboard.press('Escape')
+  # enlaces: filtro
+  E("folio.open('Bienvenida.md')"); pg.wait_for_timeout(300)
+  E("folio.right.show('enlaces')"); pg.fill('.rp-q','zzzz'); pg.wait_for_timeout(250)
+  check(pg.locator('.rp-empty', has_text='Sin resultados').count()>=1, 'enlaces: sin resultados con una consulta que no coincide')
+  check(not errs, 'sin errores de página'); print(errs[:3])
+  b.close()
+finally: srv.terminate()

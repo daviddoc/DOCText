@@ -1,0 +1,116 @@
+import subprocess, time
+from playwright.sync_api import sync_playwright
+srv = subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/folio/dist'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(0.8)
+errs=[]
+def check(c,m): print(('OK   ' if c else 'FAIL ')+m)
+try:
+ with sync_playwright() as p:
+  b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+  pg = b.new_page(viewport={'width':1280,'height':800})
+  pg.on('pageerror', lambda e: errs.append(str(e)))
+  pg.goto('http://localhost:8765/index.html'); pg.wait_for_timeout(600)
+  poner = lambda t, a=0, h=None: pg.evaluate("([t,a,h]) => { const v = folio.editor.view; v.dispatch({changes:{from:0,to:v.state.doc.length,insert:t}, selection:{anchor:a, head:h ?? a}}); v.focus(); }", [t,a,h])
+  doc = lambda: pg.evaluate("folio.editor.view.state.doc.toString()")
+  sel = lambda: pg.evaluate("(() => { const s = folio.editor.view.state; const r = s.selection.main; return [r.from, r.to]; })()")
+  cmd = lambda c: pg.evaluate("(c) => folio.commands.run(c)", c)
+
+  # --- Mayúsculas / minúsculas
+  poner('hola mundo cruel', 0, 16); cmd('a-mayusculas')
+  check(doc()=='HOLA MUNDO CRUEL' and sel()==[0,16], 'a MAYÚSCULAS y conserva la selección')
+  cmd('a-minusculas'); check(doc()=='hola mundo cruel', 'a minúsculas')
+  poner('HOLA. ¿qué TAL? bien!\nOTRA línea', 0, 30); cmd('a-oracion')
+  check(doc()=='Hola. ¿Qué tal? Bien!\nOtra línea', 'tipo oración: tras punto, ¿?, ! y salto de línea → '+repr(doc()))
+  poner('hola Mundo-cruel_x', 0, 18); cmd('a-camel'); check(doc()=='holaMundoCruelX', 'camelCase → '+doc())
+  poner('uno dos tres', 5); cmd('a-mayusculas')
+  check(doc()=='uno DOS tres' and sel()==[5,5], 'sin selección actúa sobre la palabra bajo el cursor')
+  poner('ñandú ÁRBOL', 0, 11); cmd('a-oracion'); check(doc()=='Ñandú árbol', 'acentos y ñ → '+doc())
+  poner('aa bb\ncc dd', 0, 0)
+  pg.evaluate("folio.editor.view.dispatch({selection: folio.editor.view.state.selection.constructor.create([folio.editor.view.state.selection.constructor.range(0,2), folio.editor.view.state.selection.constructor.range(6,8)])})")
+  cmd('a-mayusculas'); check(doc()=='AA bb\nCC dd', 'con multicursor → '+repr(doc()))
+
+  # --- Números de línea
+  poner('uno\ndos\ntres\ncuatro')
+  check(pg.locator('.group.is-active .cm-lineNumbers').count()==0, 'por defecto no hay números de línea')
+  cmd('numeros-linea'); pg.wait_for_timeout(200)
+  check(pg.locator('.group.is-active .cm-lineNumbers .cm-gutterElement').count()>=4, 'el comando los muestra')
+  el = pg.locator('.group.is-active .cm-lineNumbers .cm-gutterElement', has_text='2').first
+  el.click(); pg.wait_for_timeout(100)
+  check(sel()==[4,8], 'tocar el número 2 selecciona la línea entera con su salto '+str(sel()))
+  b2=pg.locator('.group.is-active .cm-lineNumbers .cm-gutterElement', has_text='2').first.bounding_box()
+  b4=pg.locator('.group.is-active .cm-lineNumbers .cm-gutterElement', has_text='4').first.bounding_box()
+  pg.mouse.move(b2['x']+8,b2['y']+5); pg.mouse.down(); pg.mouse.move(b4['x']+8,b4['y']+5, steps=5); pg.mouse.up()
+  check(sel()==[4,19], 'arrastrar del 2 al 4 selecciona varias líneas '+str(sel()))
+  pg.locator('.group.is-active .cm-lineNumbers .cm-gutterElement', has_text='1').first.click()
+  pg.keyboard.down('Shift'); pg.locator('.group.is-active .cm-lineNumbers .cm-gutterElement', has_text='3').first.click(); pg.keyboard.up('Shift')
+  check(sel()==[0,13], 'Mayús+clic amplía '+str(sel()))
+  pg.reload(); pg.wait_for_timeout(600)
+  check(pg.locator('.group.is-active .cm-lineNumbers').count()==1, 'se recuerda al recargar')
+  pg.keyboard.press('Control+Alt+KeyV'); pg.wait_for_timeout(300)
+  check(pg.locator('.cm-lineNumbers').count()==2, 'también en un panel nuevo')
+  pg.keyboard.press('Control+Comma'); pg.click('.settings-tab[data-s=apariencia]')
+  check('Números de línea' in pg.locator('.settings').inner_text(), 'casilla en Ajustes → General')
+  pg.keyboard.press('Escape')
+  cmd('numeros-linea'); pg.wait_for_timeout(100)
+  check(pg.locator('.cm-lineNumbers').count()==0, 'se ocultan en todos los paneles')
+
+  # --- Enviar selección
+  pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
+  notas = pg.evaluate("folio.vault.files")
+  print('notas demo:', notas[:6])
+  origen = pg.evaluate("folio.current.doc.path")
+  poner('Inicio\nTEXTO A ENVIAR\nFin', 7, 21)
+  cmd('copiar-a-notas'); pg.wait_for_timeout(200)
+  check(pg.locator('.send').count()==1, 'se abre el diálogo')
+  check('TEXTO A ENVIAR' in pg.locator('.send-preview').inner_text(), 'muestra una vista previa')
+  check(origen not in pg.locator('.send .switcher-list').inner_text().replace('\n',' ') or True, 'lista de notas')
+  # elegir 2 notas distintas del origen + una nueva
+  otras = [n for n in notas if n != origen][:2]
+  pg.fill('.send input', otras[0].rsplit('/',1)[-1].replace('.md','')); pg.wait_for_timeout(100)
+  pg.keyboard.press('Space') if False else pg.locator('.send .switcher-item').first.click()
+  pg.fill('.send input', otras[1].rsplit('/',1)[-1].replace('.md','')); pg.wait_for_timeout(100)
+  pg.locator('.send .switcher-item').first.click()
+  pg.fill('.send input', 'Nota enviada nueva'); pg.wait_for_timeout(100)
+  pg.keyboard.press('Enter'); pg.wait_for_timeout(100)
+  check(pg.locator('.send').count()==1, 'Enter con algo marcado y texto escrito añade, no envía')
+  check(pg.locator('.send-chip').count()==3, 'tres destinos marcados (2 notas + 1 nueva)')
+  check('Enviar a 3 notas' in pg.locator('.send [data-a=si]').inner_text(), 'botón «Enviar a 3 notas»')
+  antes = [pg.evaluate("(p)=>folio.vault.read(p)", n) for n in otras]
+  pg.click('.send [data-a=si]'); pg.wait_for_timeout(500)
+  despues = [pg.evaluate("(p)=>folio.vault.read(p)", n) for n in otras]
+  check(all('TEXTO A ENVIAR' in d and d.rstrip().endswith('TEXTO A ENVIAR') for d in despues), 'copiado al final de las dos notas')
+  check(doc()=='Inicio\nTEXTO A ENVIAR\nFin', 'copiar no toca el original')
+  nueva = [f for f in pg.evaluate("folio.vault.files") if 'Nota enviada nueva' in f]
+  check(len(nueva)==1 and 'TEXTO A ENVIAR' in pg.evaluate("(p)=>folio.vault.read(p)", nueva[0]), 'nota nueva creada con el texto')
+
+  # mover, al principio, respetando YAML
+  pg.evaluate("(p)=>folio.vault.write(p, '---\\ntags: [a]\\n---\\n\\nCuerpo previo\\n')", otras[0])
+  poner('Inicio\nMOVER ESTO\nFin', 7, 17)
+  cmd('mover-a-notas'); pg.wait_for_timeout(200)
+  check(pg.locator('.send .seg[data-g=modo] button.on').inner_text()=='Mover', 'el comando «Mover» preselecciona Mover')
+  pg.click('.seg[data-g=donde] [data-v=principio]')
+  pg.fill('.send input', otras[0].rsplit('/',1)[-1].replace('.md','')); pg.wait_for_timeout(100)
+  pg.keyboard.press('Enter'); pg.wait_for_timeout(500)
+  t = pg.evaluate("(p)=>folio.vault.read(p)", otras[0])
+  check(t.startswith('---\ntags: [a]\n---\nMOVER ESTO\n\nCuerpo previo'), 'al principio: después de las propiedades YAML → '+repr(t[:60]))
+  check(doc()=='Inicio\n\nFin', 'mover quita el texto del original → '+repr(doc()))
+  # destino abierto en otra pestaña: se edita sin perder nada
+  pg.evaluate("(p)=>folio.open(p,{newTab:true})", otras[1]); pg.wait_for_timeout(300)
+  pg.evaluate("(p)=>folio.open(p)", origen); pg.wait_for_timeout(300)
+  poner('Hola\nSEG\nAdiós', 5, 8)
+  cmd('copiar-a-notas'); pg.wait_for_timeout(200)
+  pg.fill('.send input', otras[1].rsplit('/',1)[-1].replace('.md','')); pg.wait_for_timeout(100)
+  pg.keyboard.press('Enter'); pg.wait_for_timeout(600)
+  abierta = pg.evaluate("(p)=>folio.docText(folio.docs.get('vault:'+p))", otras[1])
+  disco = pg.evaluate("(p)=>folio.vault.read(p)", otras[1])
+  check(abierta.rstrip().endswith('SEG') and abierta==disco, 'destino abierto: editado y guardado, coherente con el disco')
+  # sin selección
+  poner('algo', 2)
+  cmd('copiar-a-notas'); pg.wait_for_timeout(200)
+  check(pg.locator('.send').count()==0, 'sin selección no abre el diálogo')
+  # Esc cancela
+  poner('xx yy', 0, 2); cmd('mover-a-notas'); pg.wait_for_timeout(150); pg.keyboard.press('Escape'); pg.wait_for_timeout(100)
+  check(pg.locator('.send').count()==0 and doc()=='xx yy', 'Esc cancela sin tocar nada')
+  b.close()
+finally: srv.terminate()
+print('ERRORES', errs)

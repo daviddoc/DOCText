@@ -1,0 +1,12 @@
+import { fuzzy, resaltar } from '../src/core/fuzzy.js';
+let ok = 0, mal = 0;
+const t = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); c ? ok++ : mal++; };
+t(!!fuzzy('convocatoria', '📄 CONVOCATORIA'), '«convocatoria» encuentra «📄 CONVOCATORIA»');
+t(!!fuzzy('conv', '📄 CONVOCATORIA') && !!fuzzy('📄', '📄 CONVOCATORIA'), 'prefijo y el propio emoji');
+t(!!fuzzy('etiq', '🏷️ Etiquetas') && !!fuzzy('año', 'Año 📅 2026') && !!fuzzy('2026', 'Año 📅 2026'), 'emoji en medio o con selector de variación');
+t(!!fuzzy('proy', 'proyectos/👩‍🏫 Ana'), 'etiquetas con secuencias de emoji');
+const r = fuzzy('conv', '📄 CONVOCATORIA');
+t(resaltar('📄 CONVOCATORIA', r.indices) === '📄 <mark>CONV</mark>OCATORIA', 'resalta bien las letras tras el emoji: ' + resaltar('📄 CONVOCATORIA', r.indices));
+t(fuzzy('zzz', '📄 CONVOCATORIA') === null, 'sin coincidencia: null');
+t(!!fuzzy('Cañón', 'canon') && !!fuzzy('abc', 'a-b-c'), 'acentos y letras sueltas siguen como antes');
+console.log(`\n${ok} OK, ${mal} fallos`); process.exit(mal ? 1 : 0);

@@ -1,0 +1,9 @@
+{
+  "id": "tarjetas",
+  "name": "Tarjetas",
+  "version": "1.0.0",
+  "minApi": "1.9",
+  "author": "DOCText",
+  "description": "Tarjetas de estudio desde un .csv (pregunta, opciones, respuesta, explicación, pista…): repaso espaciado como Anki, test con preguntas y opciones barajadas, y edición de las tarjetas en fichas. El progreso se guarda en .doctext.",
+  "sinBoveda": true
+}

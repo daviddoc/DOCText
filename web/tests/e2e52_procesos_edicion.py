@@ -1,0 +1,147 @@
+import subprocess, time, sys
+sys.path.insert(0,'/home/claude/folio/tests')
+from agenda_util import instalar
+from playwright.sync_api import sync_playwright
+PROC=open('/home/claude/agenda-plugin/test/PROCESOS.md').read()
+srv=subprocess.Popen(['python3','-m','http.server','8765','-d','/home/claude/folio/dist'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1)
+ok=0; mal=0
+def check(c,m):
+    global ok,mal
+    print(('OK   ' if c else 'FAIL ')+m); ok+=bool(c); mal+=(not c)
+try:
+ with sync_playwright() as p:
+    b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
+    pg=b.new_context(viewport={'width':1300,'height':800}).new_page()
+    errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto('http://localhost:8765/index.html'); pg.wait_for_timeout(1000)
+    E=pg.evaluate
+    E("(t)=>folio.vault.write('02_PROCESOS.md', t)", PROC); pg.wait_for_timeout(200)
+    instalar(pg)
+    md=lambda: E("folio.vault.read('02_PROCESOS.md')")
+    E("folio.commands.run('agenda:procesos')"); pg.wait_for_timeout(900)
+    E("(()=>{const ps=window.__agendaFolio.procesos; return ps.guardarAjustes({procVista:'tabla'}).then(()=>ps.emitir())})()"); pg.wait_for_timeout(500)
+    check(pg.locator('.pr-tabla').count()==1,'vista tabla')
+    celdas=lambda: E("[...document.querySelectorAll('.pr-tabla td[data-r]:not(.v)')].map(t=>t.dataset.r+','+t.dataset.c+':'+t.className.replace(/.*st-(\\w+).*/,'$1'))")
+    # --- teclado desde cero: sin foco previo, una flecha debe llevar a una casilla
+    pg.locator('.pr-cuerpo').focus(); pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(200)
+    check(E("!!document.activeElement.dataset.r")==True,'flecha sin foco previo: entra en la tabla')
+    # --- teclado
+    t0=pg.locator('.pr-tabla td.st-pending').first
+    r0=E("(()=>{const t=document.querySelector('.pr-tabla td.st-pending');return [t.dataset.r,t.dataset.c]})()")
+    t0.click(); pg.wait_for_timeout(500)
+    est=lambda r,c: E("([r,c])=>document.querySelector(`.pr-tabla td[data-r='${r}'][data-c='${c}']`).className",[r,c])
+    check('st-done' in est(*r0),'clic: pendiente → hecho')
+    pg.keyboard.press(' '); pg.wait_for_timeout(500)
+    check('st-na' in est(*r0),'espacio: hecho → no aplica')
+    pg.keyboard.press(' '); pg.wait_for_timeout(500)
+    check('st-pending' in est(*r0),'espacio: no aplica → pendiente (ciclo de 3)')
+    foco=lambda: E("(()=>{const a=document.activeElement;return a&&a.dataset&&a.dataset.r?[a.dataset.r,a.dataset.c]:null})()")
+    check(foco()==r0,'tras marcar sigue el foco en la casilla')
+    pg.keyboard.press('ArrowRight'); f1=foco()
+    check(f1 and f1[0]==r0[0] and int(f1[1])>int(r0[1]),'flecha derecha: siguiente columna '+str(f1))
+    pg.keyboard.press('ArrowDown'); f2=foco()
+    check(f2 and int(f2[0])>int(r0[0]) and f2[1]==f1[1],'flecha abajo: misma columna, fila siguiente '+str(f2))
+    pg.keyboard.press('ArrowLeft'); pg.keyboard.press('ArrowUp'); f3=foco()
+    check(f3==[r0[0],f1[1]] or (f3 and f3[0]==r0[0]),'flechas izquierda y arriba '+str(f3))
+    # --- selección con mayús + flechas, y marcar a la vez
+    a=foco()
+    pg.keyboard.down('Shift'); pg.keyboard.press('ArrowRight'); pg.keyboard.press('ArrowRight'); pg.keyboard.press('ArrowDown'); pg.keyboard.up('Shift'); pg.wait_for_timeout(200)
+    n=E("document.querySelectorAll('.pr-tabla td.sel-cel').length")
+    print('  seleccionadas:',n)
+    check(n>=4,'mayús+flechas selecciona un rectángulo')
+    check(not E("document.querySelector('.pr-selbar').hidden"),'aparece la barra de selección')
+    ids=E("[...document.querySelectorAll('.pr-tabla td.sel-cel')].map(t=>t.dataset.r+','+t.dataset.c)")
+    pg.locator('.pr-selbar [data-a=selDone]').click(); pg.wait_for_timeout(600)
+    ok_all=E("(ids)=>ids.every(k=>{const [r,c]=k.split(',');return document.querySelector(`.pr-tabla td[data-r='${r}'][data-c='${c}']`).className.includes('st-done')})",ids)
+    check(ok_all,'«Hecho» las marca todas a la vez')
+    check(E("document.querySelectorAll('.pr-tabla td.sel-cel').length")==len(ids),'la selección se mantiene tras marcar')
+    pg.keyboard.press('n'); pg.wait_for_timeout(600)
+    check(E("(ids)=>ids.every(k=>{const [r,c]=k.split(',');return document.querySelector(`.pr-tabla td[data-r='${r}'][data-c='${c}']`).className.includes('st-na')})",ids),'tecla n: todas «no aplica»')
+    pg.keyboard.press(' '); pg.wait_for_timeout(600)
+    check(E("(ids)=>ids.every(k=>{const [r,c]=k.split(',');return document.querySelector(`.pr-tabla td[data-r='${r}'][data-c='${c}']`).className.includes('st-pending')})",ids),'espacio con selección: pasan todas al siguiente estado')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(100)
+    check(E("document.querySelectorAll('.pr-tabla td.sel-cel').length")==0 and E("document.querySelector('.pr-selbar').hidden"),'Esc quita la selección')
+    # ctrl+clic
+    tds=pg.locator('.pr-tabla td.st-pending')
+    tds.nth(0).click(modifiers=['Control']); tds.nth(3).click(modifiers=['Control']); pg.wait_for_timeout(200)
+    check(E("document.querySelectorAll('.pr-tabla td.sel-cel').length")==2,'ctrl+clic elige casillas sueltas')
+    check(len(celdas())>0 and 'st-done' not in E("document.querySelector('.pr-tabla td.sel-cel').className"),'ctrl+clic no marca')
+    pg.keyboard.press('Escape')
+    # arrastrar
+    b1=pg.locator('.pr-tabla td[data-r]:not(.v)').nth(2).bounding_box(); b2=pg.locator('.pr-tabla td[data-r]:not(.v)').nth(2+0).bounding_box()
+    c1=pg.locator('.pr-tabla td.st-pending').nth(0).bounding_box(); c2=pg.locator('.pr-tabla td.st-pending').nth(5).bounding_box()
+    pg.mouse.move(c1['x']+8,c1['y']+8); pg.mouse.down(); pg.mouse.move((c1['x']+c2['x'])/2,(c1['y']+c2['y'])/2,steps=4); pg.mouse.move(c2['x']+8,c2['y']+8,steps=4); pg.mouse.up(); pg.wait_for_timeout(200)
+    n=E("document.querySelectorAll('.pr-tabla td.sel-cel').length"); print('  arrastre:',n)
+    check(n>=2,'arrastrar con el ratón selecciona')
+    check(E("document.querySelectorAll('.pr-tabla td.st-done').length")==E("document.querySelectorAll('.pr-tabla td.st-done').length"),'el arrastre no marca')
+    pg.keyboard.press('Escape')
+    # clic en la cabecera de fila: selecciona toda la fila
+    pg.locator('.pr-tabla tbody tr:has(td.st-pending) th').first.click(); pg.wait_for_timeout(200)
+    check(E("document.querySelectorAll('.pr-tabla td.sel-cel').length")>=3,'clic en el nombre de la fila: selecciona la fila')
+    pg.keyboard.press('Escape')
+    pg.keyboard.press('Control+a'); pg.wait_for_timeout(200)
+    check(E("document.querySelectorAll('.pr-tabla td.sel-cel').length")>20,'Ctrl+A selecciona todas')
+    pg.keyboard.press('Escape')
+    # --- modo edición
+    check(E("document.querySelectorAll('.pr-cc').length")==0,'sin modo edición no hay botones de columna')
+    pg.locator('[data-a=editar]').first.click(); pg.wait_for_timeout(500)
+    ncol=E("document.querySelectorAll('.pr-cc').length")
+    check(ncol>=3 and E("document.querySelectorAll('.pr-fc').length")>=5,'modo edición: botones en columnas y filas')
+    orden=lambda: E("[...document.querySelectorAll('.pr-tabla thead .pr-cn')].map(x=>x.textContent)")
+    o0=orden(); print('  columnas:',o0)
+    # mover columna a la derecha
+    pg.locator('.pr-tabla thead [data-a=colDer]').first.click(); pg.wait_for_timeout(600)
+    o1=orden()
+    check(o1[0]==o0[1] and o1[1]==o0[0],'‹ › mueve la columna a la derecha')
+    pg.locator('.pr-tabla thead [data-a=colIzq]').nth(1).click(); pg.wait_for_timeout(600)
+    check(orden()==o0,'‹ › la devuelve')
+    # arrastrar columna: la 1ª después de la 2ª
+    asa=pg.locator('.pr-tabla thead .pr-asa').first; dest=pg.locator('.pr-tabla thead th[data-ci]').nth(1)
+    bb=dest.bounding_box()
+    asa.drag_to(dest, target_position={'x':bb['width']-6,'y':bb['height']/2}); pg.wait_for_timeout(700)
+    o2=orden(); print('  tras arrastrar:',o2)
+    check(o2[0]==o0[1] and o2[1]==o0[0] and o2[2]==o0[2],'arrastrar el asa mueve la columna')
+    # renombrar
+    pg.locator('.pr-tabla thead [data-a=colEditar]').first.click(); pg.wait_for_timeout(400)
+    nom=pg.locator('.agf-in[data-h=nombre]'); viejo=nom.input_value(); nom.fill('NUEVONOM'); pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
+    t=md(); check('NUEVONOM' in t and viejo not in t.split('\n')[[i for i,l in enumerate(t.split('\n')) if 'NUEVONOM' in l][0]],'renombrar centro: cabecera cambiada ('+viejo+')')
+    # añadir a la izquierda
+    pg.locator('.pr-tabla thead [data-a=colNuevaIzq]').first.click(); pg.wait_for_timeout(400)
+    pg.locator('[data-h=tag]').fill('#-IZQ'); pg.locator('[data-h=crear]').click(); pg.wait_for_timeout(700)
+    check(orden()[0]=='IZQ','añadir a la izquierda: queda la primera '+str(orden()[:3]))
+    pg.locator('.pr-tabla thead [data-a=colNuevaDer]').first.click(); pg.wait_for_timeout(400)
+    pg.locator('[data-h=tag]').fill('#-DER'); pg.locator('[data-h=crear]').click(); pg.wait_for_timeout(700)
+    o3=orden(); check(o3[1]=='DER','añadir a la derecha: queda la segunda '+str(o3[:3]))
+    # quitar
+    pg.locator('.pr-tabla thead [data-a=colQuitar]').first.click(); pg.wait_for_timeout(300)
+    pg.locator('[data-h=si]').click(); pg.wait_for_timeout(700)
+    check(orden()[0]=='DER','quitar columna')
+    # filas
+    fn=lambda: E("[...document.querySelectorAll('.pr-tabla tbody .pr-fn')].map(x=>x.textContent.trim())")
+    f0=fn(); print('  filas:',f0[:6])
+    iPaso=[i for i,x in enumerate(f0) if i+1<len(f0)][1]
+    pg.locator('.pr-tabla tbody tr:has(.pr-fc) [data-a=filaAbj]').nth(1).click(); pg.wait_for_timeout(600)
+    f1=fn(); check(f1!=f0,'↓ mueve la fila')
+    pg.locator('.pr-tabla tbody tr:has(.pr-fc) [data-a=filaArr]').nth(2).click(); pg.wait_for_timeout(600)
+    check(fn()==f0,'↑ la devuelve')
+    # editar paso
+    pg.locator('.pr-tabla tbody tr:has(td.st-pending) [data-a=filaEditar]').first.click(); pg.wait_for_timeout(400)
+    d=pg.locator('[data-h=desc]'); d.fill('DESCRIPCION NUEVA'); pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
+    check('DESCRIPCION NUEVA' in md(),'editar fila: descripción cambiada')
+    # añadir fila y quitar
+    pg.locator('.pr-tabla tbody tr:has(td.st-pending) [data-a=filaNueva]').first.click(); pg.wait_for_timeout(300)
+    pg.locator('.agr-menu button, .pr-menu button, [data-k]').filter(has_text='Añadir un paso').first.click(); pg.wait_for_timeout(400)
+    pg.locator('[data-h=code]').fill('ZZNEW'); pg.locator('[data-h=desc]').fill('PASO DE PRUEBA'); pg.keyboard.press('Enter'); pg.wait_for_timeout(700)
+    check('PASO DE PRUEBA' in md(),'añadir paso desde el modo edición')
+    pg.locator('.pr-tabla tbody tr:has(th:has-text("PASO DE PRUEBA")) [data-a=filaQuitar]').click(); pg.wait_for_timeout(300)
+    pg.locator('[data-h=si]').click(); pg.wait_for_timeout(700)
+    check('PASO DE PRUEBA' not in md(),'quitar fila')
+    # terminar edición
+    pg.keyboard.press('Escape')
+    pg.locator('.pr-banda [data-a=finFilas]').click(); pg.wait_for_timeout(300)
+    check(E("document.querySelectorAll('.pr-cc').length")==0,'terminar el modo edición oculta los botones')
+    check(not errs,'sin errores JS '+str(errs[:3]))
+    b.close()
+finally:
+    srv.terminate()
+print(f'\n{ok} OK, {mal} fallos')

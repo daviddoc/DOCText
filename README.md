@@ -23,9 +23,18 @@ La APK se firma siempre con `app/markdocs.keystore`, para que cada versión se i
 la configuración: no hay que cambiarla nunca. Como el repositorio es público, esa clave también lo es; instala DOCText
 solo desde las releases de este repositorio (es de donde lo descarga la propia app).
 
-## Actualizar la app web
+## La app web (código fuente)
 
-Sustituye `app/src/main/assets/index.html` por el `DOCText.html` nuevo (con ese nombre: `index.html`).
+`web/` es el código de la app: el editor (`web/src`), los plugins de serie (`web/examples/plugins`), las pruebas (`web/tests`)
+y el código de la Agenda y Procesos (`web/agenda`). Las tres plataformas llevan dentro el resultado, `app/src/main/assets/index.html`.
+
+```bash
+cd web/agenda && npm install && npx esbuild src/main.js --bundle --format=esm --outfile=dist/main.js && cp dist/main.js ../examples/plugins/agenda/main.js
+cd .. && npm install && npm run build && cp dist/index.html ../app/src/main/assets/index.html
+```
+
+Las pruebas de la Agenda y de Procesos usan `web/agenda/test/AGENDA.md` y `PROCESOS.md`, que no están en el repositorio porque
+son archivos reales con datos personales. Sin ellos esas pruebas no funcionan; el resto sí.
 
 ## Ver errores
 

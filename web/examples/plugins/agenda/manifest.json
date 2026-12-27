@@ -1,0 +1,8 @@
+{
+  "id": "agenda",
+  "name": "Agenda",
+  "version": "0.10.0",
+  "minApi": "1.2",
+  "author": "David",
+  "description": "Tareas, eventos y calendario de tu .md de la agenda: Tareas, Agenda, Semana, Mes y Año, en lista o tablero. Compatible con los plugins de Acode y Obsidian."
+}
