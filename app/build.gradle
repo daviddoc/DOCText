@@ -2,6 +2,13 @@ plugins {
     id 'com.android.application'
 }
 
+// Versión de la app: la de windows/src-tauri/Cargo.toml (la única fuente; ver scripts/version.py).
+def versionApp = (new File(rootDir, 'windows/src-tauri/Cargo.toml').getText('UTF-8') =~ /(?m)^version\s*=\s*"([^"]+)"/)[0][1]
+def codigoAndroid(String v) {
+    def p = v.tokenize('-')[0].tokenize('.').collect { it.toInteger() }
+    return p[0] * 1000000 + p[1] * 10000 + p[2] * 100
+}
+
 android {
     namespace 'es.doc.doctext'
     compileSdk 35
@@ -10,9 +17,13 @@ android {
         applicationId 'es.doc.doctext'
         minSdk 26
         targetSdk 34 // 34: sin el «de borde a borde» obligatorio de Android 15 (la barra de estado no tapa la app)
-        // Cada compilación de GitHub Actions sube el número: así cada APK se instala encima de la anterior.
-        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
-        versionName '0.1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        // 0.2.1 → 20100: siempre crece entre versiones (antes de las versiones numeradas era el número de
+        // compilación, que no pasó de 27).
+        versionCode(codigoAndroid(versionApp))
+        // Como en el escritorio: «0.2.1 · compilación 5 · d37286a», o «0.2.1 · compilación local».
+        versionName(System.getenv('GITHUB_RUN_NUMBER')
+                ? "${versionApp} · compilación ${System.getenv('GITHUB_RUN_NUMBER')} · ${(System.getenv('DOC_COMMIT') ?: '').take(7)}"
+                : "${versionApp} · compilación local")
     }
 
     // Siempre la misma firma: las versiones nuevas se instalan encima sin perder la configuración.
@@ -49,4 +60,6 @@ android {
 
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303' // el org.json de Android no está en las pruebas de la JVM
 }

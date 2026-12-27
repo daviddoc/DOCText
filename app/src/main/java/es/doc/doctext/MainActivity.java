@@ -433,17 +433,13 @@ public class MainActivity extends Activity {
 
         // Actualizaciones (Actualizacion.java): la respuesta llega a window.markdocsActualizacion / …Avance.
         @JavascriptInterface public String actualizacionInfo() {
-            long c = Actualizacion.compilacionActual();
-            return ok(c > 0 ? c : null);
+            try { return ok(Actualizacion.info()); } catch (Exception e) { return ok(null); }
         }
-        @JavascriptInterface public void actualizacionComprobar(boolean manual) { Actualizacion.comprobar(MainActivity.this::ejecutar, manual); }
-        @JavascriptInterface public void actualizacionDescargar(String compilacion) {
-            long n = 0;
-            try { n = Long.parseLong(compilacion); } catch (Exception ignorado) { }
-            final long c = n;
-            runOnUiThread(() -> Actualizacion.descargar(MainActivity.this, MainActivity.this::ejecutar, c));
+        @JavascriptInterface public void actualizacionComprobar() { Actualizacion.comprobar(MainActivity.this::ejecutar); }
+        @JavascriptInterface public void actualizacionDescargar() {
+            runOnUiThread(() -> Actualizacion.descargar(MainActivity.this, MainActivity.this::ejecutar));
         }
-        @JavascriptInterface public void actualizacionNavegador() { runOnUiThread(() -> Actualizacion.enNavegador(MainActivity.this)); }
+        @JavascriptInterface public void actualizacionPagina() { runOnUiThread(() -> Actualizacion.abrirPagina(MainActivity.this)); }
 
         @JavascriptInterface public String leerUri(String uri) {
             try { return ok(new String(leerTodo(getContentResolver().openInputStream(Uri.parse(uri))), StandardCharsets.UTF_8)); }

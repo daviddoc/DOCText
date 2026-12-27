@@ -1,4 +1,4 @@
-# DOCText (Android y Windows)
+# DOCText (Android, Windows y Linux)
 
 Editor y visor de Markdown (con la Agenda y Procesos) para Android.
 La app web va dentro (`app/src/main/assets/index.html`); la parte de Android solo añade el acceso a los archivos.
@@ -14,14 +14,14 @@ La app web va dentro (`app/src/main/assets/index.html`); la parte de Android sol
 - La configuración, los plugins (Agenda, Procesos, Contador, Exportar) y las notas nuevas se guardan en la propia app.
 - Exportar (PDF, Word…) pregunta dónde guardar con el selector del sistema.
 
-## Construir
+## Compilar
 
-Cada cambio en `main` lanza **Actions → APK**: construye `DOCText.apk` y la publica en **Releases → última**.
-También se puede lanzar a mano: Actions → APK → Run workflow.
+**Actions** → «Compilar para Linux», «Compilar para Windows» o «Compilar para Android» → **Run workflow**. Cada una pasa
+sus pruebas y deja su archivo como artefacto de la ejecución, para probarlo; no publica nada. Subir a `main` no compila.
 
-La APK se firma siempre con `app/markdocs.keystore` para que cada versión se instale encima de la anterior
-sin perder la configuración. Mantén este repositorio **privado**: con esa llave cualquiera podría firmar
-una app que se instalara encima de la tuya.
+La APK se firma siempre con `app/markdocs.keystore`, para que cada versión se instale encima de la anterior sin perder
+la configuración: no hay que cambiarla nunca. Como el repositorio es público, esa clave también lo es; instala DOCText
+solo desde las releases de este repositorio (es de donde lo descarga la propia app).
 
 ## Actualizar la app web
 
@@ -43,12 +43,36 @@ y guarda sus ajustes en `DOCText_datos`, junto al `.exe`. Lo que se borra va a l
 `DOCText-linux` es el mismo programa para Linux: se le da permiso de ejecución y se abre. Guarda sus ajustes en
 `DOCText_datos`, junto al propio ejecutable. Necesita WebKitGTK 4.1 (viene en las distribuciones recientes).
 
-El flujo **Actions → Compilar** construye la APK, el `.exe` y el ejecutable de Linux a la vez y publica los tres en **Releases → última**.
-
 ## Actualizaciones
 
-Cada compilación publica en la release «ultima», además de `DOCText.apk`, `DOCText.exe` y `DOCText-linux`, un `.json` por plataforma (`DOCText-android.json`, `DOCText-windows.json`, `DOCText-linux.json`) con el número de compilación, el tamaño y el SHA-256.
+Cada versión tiene su número (0.2.0, 0.2.1…) y su propia release en [GitHub](https://github.com/daviddoc/DOCText/releases), con las novedades de [`CHANGELOG.md`](CHANGELOG.md). Solo hay un canal: la última versión publicada es la que instalan las apps. Junto a cada programa va un `.json` con su versión, compilación, commit, tamaño y SHA-256 (lo escribe `scripts/publicar.py`).
 
-- **Windows y Linux.** Al abrirse (y cada 6 horas si sigue abierta) DOCText mira si hay una compilación más nueva. Si la hay, la barra de abajo muestra **Actualizar (compilación N)**; también en Ajustes → Actualizaciones, con **Buscar actualizaciones**. Nunca se actualiza sin pedírselo: guarda las notas, descarga el programa, comprueba tamaño y SHA-256, lo pone en lugar del actual (misma carpeta, mismo nombre) y se reinicia. `DOCText_datos` y las bóvedas no se tocan. En Windows el `.exe` antiguo queda como `.exe.old` y se borra en el siguiente arranque.
-- **Android.** Lo mismo con **Descargar**: baja el APK y abre el instalador (la primera vez Android pide permitir que DOCText instale apps). En Ajustes → Actualizaciones también está **Descargar con el navegador**.
-- Una compilación local no se actualiza. El repositorio tiene que ser público para que la app pueda descargar sin iniciar sesión.
+| Plataforma | Archivo | Manifiesto |
+|---|---|---|
+| Linux | `DOCText-X.Y.Z-linux-x86_64` | `DOCText-linux-x86_64.json` |
+| Windows | `DOCText-X.Y.Z-windows-x64.exe` | `DOCText-windows-x64.json` |
+| Android | `DOCText-X.Y.Z-android-universal.apk` | `DOCText-android-universal.json` |
+
+- **Windows y Linux.** Al abrirse (y al volver a la ventana si hace más de 6 horas) DOCText pregunta a GitHub cuál es la última versión. Si es posterior a la instalada, la barra de abajo dice **Versión X disponible**, con **Actualizar y reiniciar**. Al actualizar guarda las notas, descarga el programa, comprueba tamaño y SHA-256, lo pone en lugar del actual (misma carpeta, mismo nombre) y se reinicia. En Windows el `.exe` antiguo se aparta como `.exe.old` y se borra en el siguiente arranque.
+- **Android.** Lo mismo al abrir la app (como mucho cada 5 minutos), con **Descargar**: baja el APK, lo comprueba y abre el instalador. La primera vez Android pide permitir que DOCText instale apps.
+- **Ajustes → Actualizaciones**: la versión instalada completa, la fecha, el tamaño y las novedades de la nueva, **Buscar actualizaciones** y **Ver las versiones en GitHub**.
+
+Nunca se actualiza sin pedírselo, y las bóvedas, los ajustes y `DOCText_datos` no se tocan. Una compilación local no se actualiza. Las releases en borrador o marcadas como prerelease no se ofrecen nunca. El repositorio tiene que ser público para que las apps puedan consultarlas.
+
+La release **ultima** es la del sistema anterior (una sola release que se sobrescribía). «Publicar versión» pone en ella la versión nueva con los nombres de entonces, para que las instalaciones antiguas (compilaciones 26 y 27) se actualicen una vez; enseñan «compilación 1000000». Cuando no quede ninguna, se borra «ultima» en GitHub y se quita el paso «Transición» de `publicar.yml`.
+
+## Publicar una versión
+
+La versión está escrita en un solo sitio, `windows/src-tauri/Cargo.toml`; de ahí la leen Tauri, Android y los scripts.
+
+1. Las novedades se van apuntando en `CHANGELOG.md`, en «Sin publicar».
+2. Se lanzan a mano las tres compilaciones sobre `main` y se espera a que terminen bien.
+3. **Actions → Publicar versión → Run workflow**, y se elige el tipo: **parche** (0.2.0 → 0.2.1, correcciones), **menor** (0.2.0 → 0.3.0, funciones nuevas) o **mayor** (0.2.0 → 1.0.0).
+4. El flujo sube el número, pasa las notas de «Sin publicar» a la versión nueva, hace el commit y la etiqueta, crea la release en borrador, compila las tres plataformas desde la etiqueta, comprueba que están todas y solo entonces la publica.
+5. `git pull`: el flujo deja el commit «Versión X» en `main`.
+
+Si falla una plataforma, la release se queda en borrador y ninguna app la ve. Si fue algo pasajero (la red, GitHub), se relanza **solo el trabajo que falló** («Re-run failed jobs»), no el flujo entero, que subiría otra versión. Si el fallo es del código, se arregla en `main` y se publica un parche nuevo, juntando sus notas con las de la versión fallida; el borrador se borra a mano y la etiqueta no se mueve.
+
+## Documentación
+
+- [`CHANGELOG.md`](CHANGELOG.md): novedades de cada versión.

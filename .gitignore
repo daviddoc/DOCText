@@ -7,3 +7,5 @@ local.properties
 windows/www/
 windows/src-tauri/target/
 windows/src-tauri/gen/
+__pycache__/
+dist/

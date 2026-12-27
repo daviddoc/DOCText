@@ -1,0 +1,73 @@
+name: Compilar para Windows
+
+# A mano (Actions > «Compilar para Windows» > Run workflow): compilación de prueba,
+# solo queda como archivo descargable en Actions.
+# Desde «Publicar versión» (publicar.yml): compila la etiqueta y sube el archivo
+# y su .json a la release en borrador.
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Etiqueta de la versión (vX.Y.Z)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    permissions:
+      contents: write  # subir a la release en borrador
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # Desde «Publicar versión», GITHUB_SHA es el commit de antes del cambio de versión.
+      - name: Commit que se compila
+        shell: bash
+        run: echo "DOC_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # La misma app web que va en la APK.
+      - name: App web
+        shell: bash
+        run: mkdir -p windows/www && cp app/src/main/assets/index.html windows/www/index.html
+
+      - name: Pruebas
+        run: cargo test --locked --manifest-path windows/src-tauri/Cargo.toml
+
+      - name: Compilar
+        working-directory: windows
+        run: npx --yes @tauri-apps/cli@^2 build --no-bundle
+
+      - name: Preparar
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp windows/src-tauri/target/release/doctext.exe dist/DOCText.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DOCText-windows
+          path: dist/DOCText.exe
+          retention-days: 30
+
+      - name: Subir a la release
+        if: ${{ inputs.tag }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publicar.py subir dist/DOCText.exe windows x64 "${{ inputs.tag }}"

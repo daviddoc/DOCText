@@ -1,0 +1,118 @@
+name: Publicar versión
+
+# Solo a mano: Actions > «Publicar versión» > Run workflow, eligiendo qué sube.
+#   parche: 0.2.0 → 0.2.1   menor: 0.2.0 → 0.3.0   mayor: 0.2.0 → 1.0.0
+# 1. Sube la versión (windows/src-tauri/Cargo.toml y CHANGELOG.md), hace el commit y la etiqueta vX.Y.Z.
+# 2. Crea la release en borrador con las notas de CHANGELOG.md.
+# 3. Compila Linux, Windows y Android (los flujos de siempre) y sube sus archivos y .json.
+# 4. Comprueba que están los de las tres y solo entonces la publica.
+# Si algo falla, la release se queda en borrador: «Re-run failed jobs» reintenta
+# sin crear otra (no lances otra vez este flujo, que subiría otra versión).
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: Qué sube
+        type: choice
+        options: [parche, menor, mayor]
+        default: parche
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Subir la versión
+        id: v
+        shell: bash  # con pipefail: si version.py falla, se para aquí
+        run: |
+          python3 scripts/version.py subir "${{ inputs.tipo }}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Commit y etiqueta
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "La etiqueta $TAG ya existe."; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Versión $VERSION"
+          git tag -a "$TAG" -m "DOCText $VERSION"
+          git push origin "HEAD:${GITHUB_REF_NAME}" "$TAG"
+
+      - name: Release en borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          python3 scripts/version.py notas "$VERSION" > notas.md
+          cat notas.md
+          gh release create "$TAG" --draft --verify-tag --title "DOCText $VERSION" --notes-file notas.md
+
+  linux:
+    needs: preparar
+    permissions:
+      contents: write
+    uses: ./.github/workflows/linux.yml
+    with:
+      tag: ${{ needs.preparar.outputs.tag }}
+
+  windows:
+    needs: preparar
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows.yml
+    with:
+      tag: ${{ needs.preparar.outputs.tag }}
+
+  android:
+    needs: preparar
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ needs.preparar.outputs.tag }}
+
+  publicar:
+    needs: [preparar, linux, windows, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.preparar.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preparar.outputs.tag }}
+
+      - name: Comprobar los archivos
+        run: python3 scripts/publicar.py comprobar "$TAG"
+
+      - name: Publicar
+        run: |
+          # La antigua «ultima» no debe contar como la última versión.
+          if gh release view ultima > /dev/null 2>&1; then gh release edit ultima --prerelease --latest=false; fi
+          gh release edit "$TAG" --draft=false --latest
+
+      - name: Transición desde «ultima»
+        run: python3 scripts/publicar.py transicion "$TAG"

@@ -341,7 +341,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             existe, listar, listar_dir, leer, leer_b64, escribir, escribir_b64, crear_carpeta, renombrar, borrar,
             elegir_carpeta, guardar_como, carpeta_borradores, carpeta_programa, registrar, abrir_web,
-            actualizacion::actualizacion_info, actualizacion::actualizacion_comprobar, actualizacion::actualizacion_instalar
+            actualizacion::actualizacion_info, actualizacion::actualizacion_comprobar,
+            actualizacion::actualizacion_instalar, actualizacion::actualizacion_pagina
         ])
         .setup(|app| {
             let mut ventana = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
