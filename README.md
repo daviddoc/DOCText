@@ -13,6 +13,7 @@ La app web va dentro (`app/src/main/assets/index.html`); la parte de Android sol
   sustituye al anterior (MiXplorer entrega una copia temporal cada vez). «Quitar de la lista» no borra el original.
 - La configuración, los plugins (Agenda, Procesos, Contador, Exportar) y las notas nuevas se guardan en la propia app.
 - Exportar (PDF, Word…) pregunta dónde guardar con el selector del sistema.
+- **Compartir…** (tres puntos del panel) envía la nota a otra app, como texto o como una copia del archivo.
 
 ## Compilar
 

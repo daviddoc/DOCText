@@ -2,6 +2,8 @@ package es.doc.doctext;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
@@ -24,6 +26,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONArray;
@@ -165,6 +168,29 @@ public class MainActivity extends Activity {
             o.put("escritura", escritura);
             ejecutar("(window.markdocsAbrirNativo||function(x){(window.__markdocsCola=window.__markdocsCola||[]).push(x)})(" + o + ")");
         } catch (Exception ignorado) { }
+    }
+
+    // El panel de compartir de Android, sin DOCText entre los destinos.
+    private void abrirCompartir(Intent i) {
+        runOnUiThread(() -> {
+            try {
+                Intent panel = Intent.createChooser(i, null);
+                panel.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[]{ new ComponentName(this, MainActivity.class) });
+                startActivity(panel);
+            } catch (Exception e) { ejecutar("window.markdocsCompartirFallo&&window.markdocsCompartirFallo()"); }
+        });
+    }
+
+    // Borra las copias compartidas hace más de un día (las recientes puede estar enviándolas otra app).
+    private static void limpiarCompartidos(File base) {
+        File[] dirs = base.listFiles();
+        if (dirs == null) return;
+        for (File d : dirs) {
+            if (System.currentTimeMillis() - d.lastModified() < 24L * 3600 * 1000) continue;
+            File[] fs = d.listFiles();
+            if (fs != null) for (File f : fs) f.delete();
+            d.delete();
+        }
     }
 
     private void ejecutar(final String js) {
@@ -594,6 +620,38 @@ public class MainActivity extends Activity {
                 try { startActivityForResult(i, PEDIR_GUARDAR); }
                 catch (ActivityNotFoundException e) { ejecutar("window.markdocsGuardado&&window.markdocsGuardado({ok:false,error:'no hay selector'})"); }
             });
+        }
+
+        // Compartir la nota con otra app, como texto (mensajes, correo…). Si algo falla, llega a markdocsCompartirFallo.
+        @JavascriptInterface public String compartirTexto(String titulo, String texto) {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_TEXT, texto);
+            i.putExtra(Intent.EXTRA_SUBJECT, titulo);
+            abrirCompartir(i);
+            return ok(null);
+        }
+
+        // Compartir la nota como archivo adjunto: una copia de solo lectura en la caché, nunca el original.
+        @JavascriptInterface public String compartirArchivo(String nombre, String mime, String texto) {
+            try {
+                File base = new File(getCacheDir(), "compartir");
+                limpiarCompartidos(base);
+                // Cada vez en su carpeta: la otra app puede estar leyendo todavía una copia anterior con el mismo nombre.
+                File dir = new File(base, String.valueOf(System.currentTimeMillis()));
+                if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException("no se pudo preparar la copia");
+                File f = new File(dir, nombre.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_"));
+                try (OutputStream o = new FileOutputStream(f)) { o.write(texto.getBytes(StandardCharsets.UTF_8)); }
+                Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".compartir", f, nombre);
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType(mime);
+                i.putExtra(Intent.EXTRA_STREAM, u);
+                i.putExtra(Intent.EXTRA_SUBJECT, nombre);
+                i.setClipData(ClipData.newRawUri(nombre, u)); // sin esto, algunas apps no reciben el permiso de lectura
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                abrirCompartir(i);
+                return ok(null);
+            } catch (Exception e) { return mal(e); }
         }
 
         // ---------- carpeta o archivos de datos del perfil (.doctext: snippets, etiquetas, personas, ajustes) ----------

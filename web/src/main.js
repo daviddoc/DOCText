@@ -6,7 +6,7 @@ import { selectNextOccurrence, selectSelectionMatches } from '@codemirror/search
 import { Vault } from './vault/vault.js';
 import { MemoryAdapter } from './vault/memory-adapter.js';
 import { BrowserAdapter } from './vault/browser-adapter.js';
-import { AndroidAdapter, guardarComoNativo } from './vault/android-adapter.js';
+import { AndroidAdapter, guardarComoNativo, puedeCompartir, compartirTexto, compartirArchivo, TOPE_TEXTO_COMPARTIR } from './vault/android-adapter.js';
 import { TauriAdapter, ArchivoEscritorio, guardarComoEscritorio, registrar as registrarEscritorio, enlacesWebEscritorio } from './vault/tauri-adapter.js';
 if (TauriAdapter.supported()) {
   window.addEventListener('error', (e) => registrarEscritorio(`error: ${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`));
@@ -458,6 +458,7 @@ class App extends Emitter {
     const items = [];
     const t = g.tabs[g.active];
     if (t && !t.doc.vista) items.push({ label: 'Guardar como…', run: () => this.guardarComo(t) });
+    if (t && !t.doc.vista && puedeCompartir()) items.push({ label: 'Compartir…', run: () => this.compartir(t, r.right - 200, r.bottom + 4) });
     items.push({ label: 'Nota suelta nueva', run: () => this.notaSuelta() }, '-');
     items.push(
       { label: 'Dividir a la derecha', run: () => this.splitGroup(g, 'right') },
@@ -975,6 +976,27 @@ class App extends Emitter {
 
   // Guarda la nota activa como un archivo donde se elija. Una nota suelta se convierte en ese archivo
   // (el borrador desaparece); cualquier otra nota se copia y se abre la copia.
+  // Compartir la nota con otra app (Android): su texto, o una copia como archivo. Va lo que se ve, aunque no esté guardado.
+  compartir(tab = this.current, x = innerWidth / 2 - 100, y = innerHeight / 3) {
+    if (!tab || tab.doc.vista) return;
+    const doc = tab.doc;
+    const texto = this.docText(doc) ?? '';
+    if (!texto.trim()) { notice('La nota está vacía: no hay nada que compartir.', 3000); return; }
+    const sinTitulo = /^Sin título( \d+)?$/.test(this.docTitle(doc));
+    const nombre = sinTitulo ? nombreSugerido(texto) : doc.file ? doc.file.name : basename(doc.path);
+    const enviar = (f) => {
+      window.markdocsCompartirFallo = () => notice('No se pudo abrir el panel de compartir.', 4000);
+      try { const r = f(); if (!r.ok) throw new Error(r.error); } catch (err) { notice(`No se pudo compartir: ${err.message}`, 5000); }
+    };
+    showMenu(x, y, [
+      { label: 'Como texto', run: () => {
+        if (texto.length > TOPE_TEXTO_COMPARTIR) { notice('La nota es demasiado larga para compartirla como texto. Compártela como archivo.', 5000); return; }
+        enviar(() => compartirTexto(stem(nombre), texto));
+      } },
+      { label: `Como archivo .${nombre.split('.').pop()}`, run: () => enviar(() => compartirArchivo(nombre, texto)) },
+    ]);
+  }
+
   async guardarComo(tab = this.current) {
     if (!tab || tab.doc.vista) return;
     const doc = tab.doc;
@@ -2981,6 +3003,7 @@ class App extends Emitter {
     c('nueva-carpeta', 'Nueva carpeta', () => this.newFolder());
     c('nota-suelta', 'Nota suelta nueva (en blanco)', () => this.notaSuelta(), [d ? 'Mod+Shift+N' : 'Mod+Alt+D']);
     c('guardar-como', 'Guardar como…', () => this.guardarComo(), ['Mod+Shift+S'], () => !!this.current);
+    if (puedeCompartir()) c('compartir', 'Compartir la nota…', () => this.compartir(), [], () => !!this.current);
     c('abrir-borrador', 'Abrir una nota suelta guardada aquí…', () => this.elegirBorrador());
     c('anadir-boveda', 'Añadir carpeta como bóveda…', () => this.addVault());
     c('cambiar-boveda', 'Cambiar de bóveda…', () => this.switchVault(), ['Mod+Alt+O']);

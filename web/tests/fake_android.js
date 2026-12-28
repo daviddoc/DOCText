@@ -20,6 +20,8 @@
     leerUriBase64: (u) => ok(btoa(unescape(encodeURIComponent(uris.get(u) || '')))),
     abrirDocumento: () => { setTimeout(() => window.markdocsAbrirNativo({ uri: 'content://onedrive/elegido', nombre: 'Elegido.md', escritura: true }), 50); },
     guardarComo: (n, m, b) => { window.__guardados.push([n, m, b.length]); const uri = `content://guardado/${n}`; window.__uris.set(uri, new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)))); setTimeout(() => window.markdocsGuardado({ ok: true, datos: n, uri, escritura: true }), 30); },
+    compartirTexto: (t, x) => { (window.__compartido ||= []).push(['texto', t, x]); return ok(null); },
+    compartirArchivo: (n, m, x) => { (window.__compartido ||= []).push(['archivo', n, m, x]); return ok(null); },
     // Bóveda en una carpeta del móvil
     permisoArchivos: () => ok(window.__permiso),
     pedirPermisoArchivos: () => { setTimeout(() => { window.__permiso = true; window.markdocsPermisoArchivos && window.markdocsPermisoArchivos(true); }, 30); },

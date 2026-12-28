@@ -242,3 +242,13 @@ export function guardarComoNativo(nombre, mime, bytes) {
   colaGuardado = r.catch(() => {});
   return r;
 }
+
+// Compartir una nota con otra app (solo en Android, y en versiones de la app que lo tengan).
+export const puedeCompartir = () => typeof nativo()?.compartirTexto === 'function';
+export const TOPE_TEXTO_COMPARTIR = 200000; // Android no admite mensajes mucho más grandes entre apps
+export function compartirTexto(titulo, texto) { return JSON.parse(nativo().compartirTexto(titulo, texto)); }
+export function compartirArchivo(nombre, texto) {
+  const ext = nombre.split('.').pop().toLowerCase();
+  const mime = /^(md|markdown)$/.test(ext) ? 'text/markdown' : ext === 'csv' ? 'text/csv' : 'text/plain';
+  return JSON.parse(nativo().compartirArchivo(nombre, mime, texto));
+}

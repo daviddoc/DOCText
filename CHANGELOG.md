@@ -8,6 +8,10 @@ publicar, el flujo «Publicar versión» las pasa a su número
 
 ## [Sin publicar]
 
+### Nuevas funcionalidades
+
+- **Compartir una nota en Android.** En los tres puntos, «Compartir…» la envía a otra app como texto o como archivo.
+
 ## [0.2.0] - 2026-12-27
 
 ### Nuevas funcionalidades
